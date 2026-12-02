@@ -271,11 +271,21 @@ public static class DutyWorkbook
     /// <summary>Lower-case without diacritics, for matching sheet names and people regardless of how they are typed.</summary>
     public static string Fold(string value)
     {
-        var decomposed = value.Trim().Normalize(NormalizationForm.FormD);
-        var sb = new StringBuilder(decomposed.Length);
-        foreach (var ch in decomposed)
-            if (CharUnicodeInfo.GetUnicodeCategory(ch) != UnicodeCategory.NonSpacingMark)
-                sb.Append(char.ToLowerInvariant(ch));
-        return sb.ToString().Normalize(NormalizationForm.FormC);
+        // The relay runs with InvariantGlobalization, where string.Normalize does not decompose letters on Linux, so the
+        // folding is a plain table instead of FormD.
+        var trimmed = value.Trim();
+        var sb = new StringBuilder(trimmed.Length);
+        foreach (var raw in trimmed)
+        {
+            var ch = char.ToLowerInvariant(raw);
+            if (CharUnicodeInfo.GetUnicodeCategory(ch) == UnicodeCategory.NonSpacingMark)
+                continue;
+            var index = FoldFrom.IndexOf(ch);
+            sb.Append(index >= 0 ? FoldTo[index] : ch);
+        }
+        return sb.ToString();
     }
+
+    private const string FoldFrom = "áàâäãåąćčďéèêëěęíìîïĺľłńňñóòôöõőřŕśšťúùûüůűýÿźżž";
+    private const string FoldTo = "aaaaaaa" + "cc" + "d" + "eeeeee" + "iiii" + "lll" + "nnn" + "oooooo" + "rr" + "ss" + "t" + "uuuuuu" + "yy" + "zzz";
 }
