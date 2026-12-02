@@ -8,7 +8,7 @@ using SecureApp.Presentation.Transport;
 
 namespace SecureApp.Presentation.Duty;
 
-public sealed record DutySlot(string Date, string Kind, string? Person, string State)
+public sealed record DutySlot(string Date, string Kind, string? Person, string State, string? Label = null)
 {
     public DateOnly DateValue => DateOnly.ParseExact(Date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
 }
@@ -42,22 +42,32 @@ public sealed class DutyCalendarService(ISecureVaultKeyStore vault, ITransportSe
 
     public bool LocalWorkbookExists => File.Exists(LocalWorkbookPath);
 
-    public async Task<DutyCalendar?> GetCalendarAsync(CancellationToken ct = default)
+    /// <summary>Calendar ids understood by the relay; the robot one is also what an old relay (or no parameter) means.</summary>
+    public const string Robot = "robot";
+
+    public const string Afternoon = "afternoon";
+
+    public async Task<DutyCalendar?> GetCalendarAsync(string calendarId = Robot, CancellationToken ct = default)
     {
-        var calendar = await GetJsonAsync<DutyCalendar>("duty/calendar", ct, notFoundAsDefault: true);
+        var path = calendarId == Robot ? "duty/calendar" : $"duty/calendar?calendar={calendarId}";
+        var calendar = await GetJsonAsync<DutyCalendar>(path, ct, notFoundAsDefault: true);
         if (calendar is not null)
             Preferences.Default.Set(CanManagePreference, calendar.CanManage);
         return calendar;
     }
 
-    public Task<DutyActionResult> ClaimAsync(DateOnly date, CancellationToken ct = default) => PostDateAsync("duty/claim", new { Date = Iso(date) }, ct);
+    public Task<DutyActionResult> ClaimAsync(DateOnly date, string calendarId = Robot, CancellationToken ct = default)
+        => PostDateAsync("duty/claim", new { Date = Iso(date), Calendar = calendarId }, ct);
 
-    public Task<DutyActionResult> ReleaseAsync(DateOnly date, CancellationToken ct = default) => PostDateAsync("duty/release", new { Date = Iso(date) }, ct);
+    public Task<DutyActionResult> ReleaseAsync(DateOnly date, string calendarId = Robot, CancellationToken ct = default)
+        => PostDateAsync("duty/release", new { Date = Iso(date), Calendar = calendarId }, ct);
 
-    public Task<DutyActionResult> ConfirmAsync(DateOnly date, CancellationToken ct = default) => PostDateAsync("duty/confirm", new { Date = Iso(date) }, ct);
+    public Task<DutyActionResult> ConfirmAsync(DateOnly date, string calendarId = Robot, CancellationToken ct = default)
+        => PostDateAsync("duty/confirm", new { Date = Iso(date), Calendar = calendarId }, ct);
 
     /// <summary>Admin/Modifier: put a listed name on the day, or clear it (null person).</summary>
-    public Task<DutyActionResult> SetAsync(DateOnly date, string? person, CancellationToken ct = default) => PostDateAsync("duty/set", new { Date = Iso(date), Person = person }, ct);
+    public Task<DutyActionResult> SetAsync(DateOnly date, string? person, string calendarId = Robot, CancellationToken ct = default)
+        => PostDateAsync("duty/set", new { Date = Iso(date), Person = person, Calendar = calendarId }, ct);
 
     public Task<DutyPairing?> GetPairingAsync(CancellationToken ct = default) => GetJsonAsync<DutyPairing>("duty/pairing", ct, notFoundAsDefault: true);
 

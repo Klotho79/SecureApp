@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using Microsoft.Maui.Graphics;
 using Microsoft.Maui.Graphics.Platform;
@@ -52,7 +52,7 @@ public sealed class PositionsBoardView : BoardLayerView
     protected override (float CellsLeft, float ColumnPitch, float Height, float HeaderHeight) RebuildLayout(float zoom)
     {
         _layout = Rows is null ? null : PositionsLayout.For(Rows, NameWidthCap(MaxNamesWidth, zoom));
-        return (_layout?.CellsLeft ?? PositionsLayout.DefaultNameWidth + Gap, PositionsLayout.ColWidth + Gap,
+        return (_layout?.CellsLeft ?? PositionsLayout.DefaultNameWidth + Gap, (_layout?.ColWidth ?? PositionsLayout.MaxColWidth) + Gap,
             _layout?.Height ?? PositionsLayout.RowsTop, PositionsLayout.HeaderHeight);
     }
 
@@ -97,7 +97,7 @@ public sealed class PositionsBoardView : BoardLayerView
                     break;
                 case BoardLayer.Header when owner.DayHeaders is { } days:
                     DrawDayHeader(canvas, days, owner._layout?.CellsLeft ?? PositionsLayout.DefaultNameWidth + Gap,
-                        PositionsLayout.ColWidth, PositionsLayout.HeaderHeight, PositionsLayout.NameFont, pageBackground, text);
+                        owner._layout?.ColWidth ?? PositionsLayout.MaxColWidth, PositionsLayout.HeaderHeight, PositionsLayout.NameFont, pageBackground, text);
                     break;
             }
 
@@ -156,7 +156,9 @@ internal sealed class PositionsLayout : IBoardRowsLayout
     private const float MaxNameWidth = 130;
     private const float MinCappedNameWidth = 24;
     private const int NameMaxLines = 2;
-    public const float ColWidth = 140;
+    /// <summary>Widest a day column gets; the real width follows the longest text shown in the cells, so short names do not sit in a wide empty cell.</summary>
+    public const float MaxColWidth = 140;
+    private const float MinColWidth = 56;
     public const float Gap = BoardLayerView.Gap;
     public const float HeaderHeight = 20;
     public const float RowsTop = HeaderHeight + Gap;
@@ -167,6 +169,7 @@ internal sealed class PositionsLayout : IBoardRowsLayout
     /// </summary>
     public required float NameWidth { get; init; }
     public float CellsLeft => NameWidth + Gap;
+    public required float ColWidth { get; init; }
 
     public const float CellPadding = 4;
     public const float CellStroke = 1;
@@ -213,6 +216,7 @@ internal sealed class PositionsLayout : IBoardRowsLayout
     {
         public required string[] Names { get; init; }
         public required float NaturalNameWidth { get; init; }
+        public required float ColWidth { get; init; }
         public required float NameLineHeight { get; init; }
         public required Func<string, float> NameWidthOf { get; init; }
         /// <summary>Per row, per cell: the chips relative to the cell's content origin.</summary>
@@ -252,7 +256,7 @@ internal sealed class PositionsLayout : IBoardRowsLayout
                 y += tallest + Gap;
             }
 
-            var layout = new PositionsLayout { RowTops = rowTops, RowHeights = rowHeights, NameWidth = nameWidth, NameLines = nameLines, NameLineHeight = NameLineHeight, Cells = cells, Chips = chips, Height = y };
+            var layout = new PositionsLayout { ColWidth = ColWidth, RowTops = rowTops, RowHeights = rowHeights, NameWidth = nameWidth, NameLines = nameLines, NameLineHeight = NameLineHeight, Cells = cells, Chips = chips, Height = y };
             _layouts[nameWidth] = layout;
             return layout;
         }
@@ -267,7 +271,18 @@ internal sealed class PositionsLayout : IBoardRowsLayout
         float Width(string s) => sizes.GetStringSize(s, Font.Default, ChipFont).Width * 1.06f + 2;
 
         var textHeight = sizes.GetStringSize("Ag", Font.Default, ChipFont).Height;
-        var inner = ColWidth - 2 * CellInset;
+        // Day column as wide as the longest text actually shown (a name or a duty slot) plus chip and cell insets,
+        // within [MinColWidth, MaxColWidth] (user 2026-12-02: cells were needlessly large).
+        float widest = 0;
+        foreach (var row in rows)
+            foreach (var cell in row.Cells)
+                foreach (var person in cell.People)
+                {
+                    widest = Math.Max(widest, Width(person.PersonName));
+                    if (person.DutyPosition is { Length: > 0 } dutySlot) widest = Math.Max(widest, Width(dutySlot));
+                }
+        var colWidth = Math.Clamp(MathF.Ceiling(widest + 2 * ChipPadX + ChipMargin + 2 * CellInset), MinColWidth, MaxColWidth);
+        var inner = colWidth - 2 * CellInset;
         var textMax = inner - 2 * ChipPadX - ChipMargin;
 
         var nameLineHeight = sizes.GetStringSize("Ag", Font.DefaultBold, NameFont).Height + 1;
@@ -347,6 +362,7 @@ internal sealed class PositionsLayout : IBoardRowsLayout
         {
             Names = [.. rows.Select(row => row.WorkplaceName)],
             NaturalNameWidth = ComputeNameWidth(rows, NameWidthOf),
+            ColWidth = colWidth,
             NameLineHeight = nameLineHeight,
             NameWidthOf = NameWidthOf,
             Placed = placedRows,

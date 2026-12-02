@@ -1784,7 +1784,10 @@ app.MapGet("/duty/calendar", (HttpRequest request, RelayDatabase db) =>
 {
     if (!TryGetDeviceAuth(request, db, out var deviceId))
         return Results.Unauthorized();
-    return Results.Ok(db.GetDutyCalendar(deviceId, IsAdminOrModifier(db, deviceId)));
+    // ?calendar=afternoon selects Odpolední směny; no parameter (every client before it) is the robot calendar.
+    if (RelayDatabase.NormalizeDutyCalendar(request.Query["calendar"]) is not { } calendar)
+        return Results.BadRequest("Neznámý kalendář.");
+    return Results.Ok(db.GetDutyCalendar(deviceId, IsAdminOrModifier(db, deviceId), calendar));
 });
 
 IResult RunDutyWrite(HttpRequest request, RelayDatabase db, ConnectionRegistry registry, bool managerOnly, Func<Guid, bool, DutyResult> write)
@@ -1802,20 +1805,20 @@ IResult RunDutyWrite(HttpRequest request, RelayDatabase db, ConnectionRegistry r
 }
 
 app.MapPost("/duty/claim", (HttpRequest request, DutyDateRequest body, RelayDatabase db, ConnectionRegistry registry) =>
-    !TryParseDutyDate(body.Date, out var date) ? Results.BadRequest("Neplatné datum.")
-        : RunDutyWrite(request, db, registry, false, (id, manager) => db.ClaimDuty(id, date, manager)));
+    !TryParseDutyDate(body.Date, out var date) || RelayDatabase.NormalizeDutyCalendar(body.Calendar) is not { } calendar ? Results.BadRequest("Neplatný požadavek.")
+        : RunDutyWrite(request, db, registry, false, (id, manager) => db.ClaimDuty(id, date, manager, calendar)));
 
 app.MapPost("/duty/release", (HttpRequest request, DutyDateRequest body, RelayDatabase db, ConnectionRegistry registry) =>
-    !TryParseDutyDate(body.Date, out var date) ? Results.BadRequest("Neplatné datum.")
-        : RunDutyWrite(request, db, registry, false, (id, manager) => db.ReleaseDuty(id, date, manager)));
+    !TryParseDutyDate(body.Date, out var date) || RelayDatabase.NormalizeDutyCalendar(body.Calendar) is not { } calendar ? Results.BadRequest("Neplatný požadavek.")
+        : RunDutyWrite(request, db, registry, false, (id, manager) => db.ReleaseDuty(id, date, manager, calendar)));
 
 app.MapPost("/duty/confirm", (HttpRequest request, DutyDateRequest body, RelayDatabase db, ConnectionRegistry registry) =>
-    !TryParseDutyDate(body.Date, out var date) ? Results.BadRequest("Neplatné datum.")
-        : RunDutyWrite(request, db, registry, true, (id, _) => db.ConfirmDuty(id, date)));
+    !TryParseDutyDate(body.Date, out var date) || RelayDatabase.NormalizeDutyCalendar(body.Calendar) is not { } calendar ? Results.BadRequest("Neplatný požadavek.")
+        : RunDutyWrite(request, db, registry, true, (id, _) => db.ConfirmDuty(id, date, calendar)));
 
 app.MapPost("/duty/set", (HttpRequest request, DutySetRequest body, RelayDatabase db, ConnectionRegistry registry) =>
-    !TryParseDutyDate(body.Date, out var date) ? Results.BadRequest("Neplatné datum.")
-        : RunDutyWrite(request, db, registry, true, (id, _) => db.SetDuty(id, date, body.Person)));
+    !TryParseDutyDate(body.Date, out var date) || RelayDatabase.NormalizeDutyCalendar(body.Calendar) is not { } calendar ? Results.BadRequest("Neplatný požadavek.")
+        : RunDutyWrite(request, db, registry, true, (id, _) => db.SetDuty(id, date, body.Person, calendar)));
 
 app.MapGet("/duty/pairing", (HttpRequest request, RelayDatabase db) =>
 {

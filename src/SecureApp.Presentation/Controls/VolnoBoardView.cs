@@ -133,7 +133,8 @@ internal sealed class VolnoLayout : IBoardRowsLayout
     public static VolnoLayout For(IReadOnlyList<OpicentrumVolnoRowItem> rows, float maxNameWidth = float.PositiveInfinity)
     {
         var names = Cache.GetValue(rows, _ => new Names([.. rows.Select(row => row.PersonName)]));
-        var nameWidth = maxNameWidth >= VolnoBoardView.NameWidth ? VolnoBoardView.NameWidth : MathF.Max(MinCappedNameWidth, MathF.Floor(maxNameWidth));
+        var natural = names.NaturalWidth;
+        var nameWidth = maxNameWidth >= natural ? natural : MathF.Max(MinCappedNameWidth, MathF.Floor(maxNameWidth));
         return names.LayoutFor(nameWidth);
     }
 
@@ -149,6 +150,11 @@ internal sealed class VolnoLayout : IBoardRowsLayout
             if (!_widths.TryGetValue(s, out var w)) _widths[s] = w = _sizes.GetStringSize(s, Font.Default, NameFont).Width * 1.06f + 2;
             return w;
         }
+
+        /// <summary>The name column as wide as the longest name actually listed (at most <see cref="VolnoBoardView.NameWidth"/>), not a fixed 130.</summary>
+        public float NaturalWidth => _natural ??= Math.Clamp(MathF.Ceiling(names.Select(Width).DefaultIfEmpty(0).Max()) + 4, MinCappedNameWidth, VolnoBoardView.NameWidth);
+
+        private float? _natural;
 
         public VolnoLayout LayoutFor(float nameWidth)
         {

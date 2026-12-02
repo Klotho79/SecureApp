@@ -3,15 +3,23 @@ using SecureApp.Presentation.ViewModels;
 
 namespace SecureApp.Presentation.Views;
 
-public partial class DutyCalendarPage : ContentPage
+public partial class DutyCalendarPage : ContentPage, IQueryAttributable
 {
-    private const string PageTitle = "Robotická operativa";
+    private string PageTitle => _viewModel.PageTitle;
     private readonly DutyCalendarViewModel _viewModel;
 
     public DutyCalendarPage(DutyCalendarViewModel viewModel)
     {
         InitializeComponent();
         BindingContext = _viewModel = viewModel;
+        Title = _viewModel.PageTitle;
+    }
+
+    /// <summary>"DutyCalendarPage?calendar=afternoon" opens Odpolední směny; no parameter is Robotická operativa.</summary>
+    public void ApplyQueryAttributes(IDictionary<string, object> query)
+    {
+        _viewModel.UseCalendar(query.TryGetValue("calendar", out var value) ? value as string : null);
+        Title = _viewModel.PageTitle;
     }
 
     protected override void OnAppearing()

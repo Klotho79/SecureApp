@@ -160,6 +160,18 @@
                 </Grid>
             </Border>
 
+            <!-- Afternoon shifts (2026-12-03): same mechanics as the robot calendar, one doctor per weekday afternoon. -->
+            <Border Style="{StaticResource CardBorder}">
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnAfternoonShiftsClicked" />
+                </Border.GestureRecognizers>
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                    <Label Grid.Column="0" Text="🕑" FontSize="22" VerticalOptions="Center" />
+                    <Label Grid.Column="1" Text="Odpolední směny" Style="{StaticResource SectionHeader}" Margin="0" VerticalOptions="Center" />
+                    <Label Grid.Column="2" Text="›" FontSize="18" TextColor="Gray" VerticalOptions="Center" />
+                </Grid>
+            </Border>
+
             <!-- Filter chips (spec §12) — horizontally scrollable pill row. -->
             <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
                 <HorizontalStackLayout Spacing="8" BindableLayout.ItemsSource="{Binding FilterChips}">

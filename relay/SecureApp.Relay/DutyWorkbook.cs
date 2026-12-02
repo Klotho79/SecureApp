@@ -8,7 +8,7 @@ using DocumentFormat.OpenXml.Spreadsheet;
 namespace SecureApp.Relay;
 
 /// <summary>One calendar day read from the workbook: blocked = weekend/holiday (the sheet shows "X"), Person = the name typed into the cell.</summary>
-public sealed record DutyParsedSlot(DateOnly Date, bool Blocked, string? Person);
+public sealed record DutyParsedSlot(DateOnly Date, bool Blocked, string? Person, string? Label = null);
 
 public sealed record DutyParsedWorkbook(int Year, IReadOnlyList<string> People, IReadOnlyList<DutyParsedSlot> Slots);
 
@@ -50,6 +50,14 @@ public static class DutyWorkbook
                     people.Add(cell.Text!);
         }
 
+        // Hidden sheet "Data" lists the public holidays: a date serial in column P, the holiday's name in Q.
+        var holidays = new Dictionary<DateOnly, string>();
+        if (data is not null)
+            for (var row = 2; row <= 80; row++)
+                if (data.TryGetValue($"P{row}", out var holidayDate) && holidayDate.Number is { } serial && serial > 1
+                    && data.TryGetValue($"Q{row}", out var holidayName) && !string.IsNullOrWhiteSpace(holidayName.Text))
+                    holidays[DateOnly.FromDateTime(DateTime.FromOADate(serial))] = holidayName.Text!.Trim();
+
         var months = ReadMonthHeaders(cells);
         var slots = new List<DutyParsedSlot>();
         for (var col = FirstMonthColumn; col <= LastMonthColumn; col++)
@@ -76,7 +84,7 @@ public static class DutyWorkbook
                     else
                         person = people.FirstOrDefault(p => p.Trim().Equals(cell.Text.Trim(), StringComparison.OrdinalIgnoreCase)) ?? cell.Text.Trim();
                 }
-                slots.Add(new DutyParsedSlot(date, blocked, person));
+                slots.Add(new DutyParsedSlot(date, blocked, person, blocked && holidays.TryGetValue(date, out var holiday) ? holiday : null));
             }
         }
 

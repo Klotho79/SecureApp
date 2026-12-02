@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.1.55",
+    "code": 161,
+    "date": "2. 12. 2026",
+    "items": [
+      "Nová stránka „Odpolední směny“ na Nástěnce: lékaři si v ní plánují odpolední směny stejným způsobem jako Robotickou operativu (jeden lékař na den, zápis jen za sebe, potvrzuje Admin nebo Modifier). Dny a svátky se přebírají z Robotické operativy.",
+      "Robotická operativa: u každého dne je vidět obor a víkendy a svátky jsou šedé a nejde se na ně zapsat.",
+      "Rozpis Opicentra (Pozice, Volno): buňky jsou užší podle nejdelšího zobrazeného jména."
+    ]
+  },
+  {
     "version": "0.1.54",
     "code": 160,
     "date": "2. 12. 2026",

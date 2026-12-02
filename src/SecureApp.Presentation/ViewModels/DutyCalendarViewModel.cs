@@ -61,12 +61,37 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
     [ObservableProperty]
     public partial string WorkbookText { get; set; } = string.Empty;
 
+    /// <summary>Which relay calendar this page shows: Robotická operativa (robot, from the xlsx) or Odpolední směny (afternoon, same days and people).</summary>
+    public string CalendarId { get; private set; } = DutyCalendarService.Robot;
+
+    public bool IsRobot => CalendarId == DutyCalendarService.Robot;
+
+    /// <summary>The first upload is only offered on the robot page; the afternoon calendar has no file.</summary>
+    public bool CanImport => CanManage && IsRobot;
+
+    public string PageTitle => IsRobot ? "Robotická operativa" : "Odpolední směny";
+
+    public string NotImportedText => IsRobot
+        ? "Robotická operativa ještě nebyla nahrána."
+        : "Odpolední směny přebírají dny a svátky z Robotické operativy, která ještě nebyla nahrána. Požádejte Admina nebo Modifiera, aby ji nahrál.";
+
+    public void UseCalendar(string? calendarId)
+    {
+        CalendarId = calendarId == DutyCalendarService.Afternoon ? DutyCalendarService.Afternoon : DutyCalendarService.Robot;
+        OnPropertyChanged(nameof(IsRobot));
+        OnPropertyChanged(nameof(CanImport));
+        OnPropertyChanged(nameof(PageTitle));
+        OnPropertyChanged(nameof(NotImportedText));
+    }
+
     public DutyCalendarViewModel(DutyCalendarService service)
     {
         _service = service ?? throw new ArgumentNullException(nameof(service));
     }
 
     partial void OnStatusErrorMessageChanged(string? value) => HasStatusError = !string.IsNullOrEmpty(value);
+
+    partial void OnCanManageChanged(bool value) => OnPropertyChanged(nameof(CanImport));
 
     public IReadOnlyList<string> People => _calendar?.People ?? [];
 
@@ -93,11 +118,11 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
         IsLoading = true;
         try
         {
-            _calendar = await _service.GetCalendarAsync();
-            StatusErrorMessage = _calendar is null ? "Relay zatím Robotickou operativu nezná (starší verze relaye)." : null;
+            _calendar = await _service.GetCalendarAsync(CalendarId);
+            StatusErrorMessage = _calendar is null ? $"Relay zatím nezná {PageTitle} (starší verze relaye)." : null;
             Rebuild();
 
-            if (_calendar is { CanManage: true, Imported: true })
+            if (IsRobot && _calendar is { CanManage: true, Imported: true })
                 _ = RefreshWorkbookTextAsync();
         }
         catch (Exception ex)
@@ -167,10 +192,9 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
         MonthTitle = _month.ToDateTime(TimeOnly.MinValue).ToString("MMMM yyyy", Czech);
         Days = new ObservableCollection<DutyDayItem>(calendar.Slots
             .Where(s => s.DateValue.Year == _month.Year && s.DateValue.Month == _month.Month)
-            .Where(s => !IsWeekend(s.DateValue) || s.Person is not null)
-            .Select(s => ToItem(s, calendar)));
+            .Select(s => ToItem(s, calendar, IsRobot)));
 
-        var pending = calendar.Slots.Where(s => s.State == "pending").Select(s => ToItem(s, calendar, includeMonth: true)).ToList();
+        var pending = calendar.Slots.Where(s => s.State == "pending").Select(s => ToItem(s, calendar, IsRobot, includeMonth: true)).ToList();
         PendingItems = new ObservableCollection<DutyDayItem>(calendar.CanManage ? pending : []);
         HasPending = calendar.CanManage && pending.Count > 0;
         PendingTitle = $"Ke schválení ({pending.Count})";
@@ -178,7 +202,7 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
 
     private static bool IsWeekend(DateOnly date) => date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
 
-    private static DutyDayItem ToItem(DutySlot slot, DutyCalendar calendar, bool includeMonth = false)
+    private static DutyDayItem ToItem(DutySlot slot, DutyCalendar calendar, bool showSpecialty, bool includeMonth = false)
     {
         var date = slot.DateValue;
         var person = slot.Person?.Trim();
@@ -189,15 +213,17 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
         var manage = calendar.CanManage;
 
         var dayText = date.ToDateTime(TimeOnly.MinValue).ToString(includeMonth ? "ddd d. M." : "ddd d.", Czech);
-        var specialty = Specialty(date);
+        // The specialty belongs to the weekday, so it shows on every robot day, free or blocked (a holiday still says which specialty it would have been).
+        var specialty = showSpecialty ? Specialty(date) : string.Empty;
+        var blockedText = !string.IsNullOrWhiteSpace(slot.Label) ? $"svátek: {slot.Label.Trim()}" : IsWeekend(date) ? "víkend" : "volno";
         var status = pending ? $"{person} — čeká na schválení"
             : !free ? person ?? string.Empty
-            : blocked ? (IsWeekend(date) ? "víkend" : "svátek")
-            : "volno";
+            : blocked ? blockedText
+            : "volno k zápisu";
         var tone = pending ? "Pending" : !free ? (isMine ? "Mine" : "Taken") : blocked ? "Blocked" : "Free";
 
         return new DutyDayItem(
-            date, dayText, blocked ? (IsWeekend(date) ? string.Empty : "svátek") : specialty, status, tone,
+            date, dayText, specialty, status, tone,
             CanClaim: free && !blocked && calendar.MyName is not null,
             CanRelease: pending && (isMine || manage),
             ReleaseText: isMine ? "Odepsat se" : "Odmítnout",
@@ -229,13 +255,13 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
         };
     }
 
-    public Task<string?> ClaimAsync(DutyDayItem item) => RunAsync(() => _service.ClaimAsync(item.Date));
+    public Task<string?> ClaimAsync(DutyDayItem item) => RunAsync(() => _service.ClaimAsync(item.Date, CalendarId));
 
-    public Task<string?> ReleaseAsync(DutyDayItem item) => RunAsync(() => _service.ReleaseAsync(item.Date));
+    public Task<string?> ReleaseAsync(DutyDayItem item) => RunAsync(() => _service.ReleaseAsync(item.Date, CalendarId));
 
-    public Task<string?> ConfirmAsync(DutyDayItem item) => RunAsync(() => _service.ConfirmAsync(item.Date));
+    public Task<string?> ConfirmAsync(DutyDayItem item) => RunAsync(() => _service.ConfirmAsync(item.Date, CalendarId));
 
-    public Task<string?> SetAsync(DutyDayItem item, string? person) => RunAsync(() => _service.SetAsync(item.Date, person));
+    public Task<string?> SetAsync(DutyDayItem item, string? person) => RunAsync(() => _service.SetAsync(item.Date, person, CalendarId));
 
     public Task<DutyPairing?> GetPairingAsync() => _service.GetPairingAsync();
 

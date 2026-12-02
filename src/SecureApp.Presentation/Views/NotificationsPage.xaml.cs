@@ -91,5 +91,8 @@ public partial class NotificationsPage : ContentPage
     private async void OnDutyCalendarClicked(object? sender, EventArgs e)
         => await Infrastructure.ShellNavigation.GoToAsync(nameof(DutyCalendarPage));
 
+    private async void OnAfternoonShiftsClicked(object? sender, EventArgs e)
+        => await Infrastructure.ShellNavigation.GoToAsync($"{nameof(DutyCalendarPage)}?calendar=afternoon");
+
     private async void OnRequestNavigate(string route) => await Infrastructure.ShellNavigation.GoToAsync(route);
 }

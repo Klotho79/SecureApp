@@ -3,7 +3,7 @@ using Microsoft.Data.Sqlite;
 
 namespace SecureApp.Relay;
 
-public sealed record DutySlotDto(string Date, string Kind, string? Person, string State);
+public sealed record DutySlotDto(string Date, string Kind, string? Person, string State, string? Label = null);
 
 public sealed record DutyCalendarDto(long Revision, bool Imported, bool CanManage, string? MyName, int PendingCount, List<DutySlotDto> Slots, List<string> People);
 
@@ -13,33 +13,73 @@ public sealed record DutyMemberDto(Guid DeviceId, string DisplayName, string? Fo
 
 public sealed record DutyPairingDto(List<DutyPersonDto> People, List<DutyMemberDto> Members);
 
-public sealed record DutyDateRequest(string Date);
+public sealed record DutyDateRequest(string Date, string? Calendar = null);
 
-public sealed record DutySetRequest(string Date, string? Person);
+public sealed record DutySetRequest(string Date, string? Person, string? Calendar = null);
 
 public sealed record DutyPairRequest(string Name, Guid? DeviceId);
 
 public enum DutyResult { Ok, NotFound, Conflict, NotPaired, Forbidden, Invalid }
 
 /// <summary>
-/// Duty roster ("Kalendář služeb"). One row per calendar day: kind open|blocked (weekend/holiday) and state free|pending|confirmed.
-/// A member signs up for a free day (pending); the first write wins because the claim is one conditional UPDATE. Admin/Modifier confirm,
-/// release and edit anything. Only confirmed names reach the regenerated workbook, so the xlsx never shows a request nobody approved.
+/// Duty rosters. Two calendars share the tables, the people list and the pairing: "robot" (Robotická operativa, imported from the xlsx)
+/// and "afternoon" (Odpolední směny, no file: its days and blocked days are copied from the robot calendar). One row per calendar day:
+/// kind open|blocked (weekend/holiday) and state free|pending|confirmed. A member signs up for a free day (pending); the first write wins
+/// because the claim is one conditional UPDATE. Admin/Modifier confirm, release and edit anything. Only confirmed robot names reach the
+/// regenerated workbook, so the xlsx never shows a request nobody approved.
 /// </summary>
 public sealed partial class RelayDatabase
 {
+    public const string DutyRobot = "robot";
+    public const string DutyAfternoon = "afternoon";
+
+    /// <summary>Null/empty means the robot calendar (what every client before the afternoon one sends); anything unknown is null.</summary>
+    public static string? NormalizeDutyCalendar(string? calendar)
+        => string.IsNullOrWhiteSpace(calendar) || calendar.Equals(DutyRobot, StringComparison.OrdinalIgnoreCase) ? DutyRobot
+            : calendar.Equals(DutyAfternoon, StringComparison.OrdinalIgnoreCase) ? DutyAfternoon : null;
+
+    private static string DutyRevisionKey(string calendar) => calendar == DutyRobot ? "revision" : $"revision.{calendar}";
+
     private string DutyTemplatePath => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(LibraryFilesDirectory)) ?? AppContext.BaseDirectory, "duty", "template.xlsx");
 
     private void InitializeDuty(SqliteConnection connection)
     {
+        if (ColumnExists(connection, "duty_slots", "slot_date") && !ColumnExists(connection, "duty_slots", "calendar"))
+        {
+            // Pre-afternoon schema had slot_date as the only key; rebuild it with (calendar, slot_date) and carry the robot rows over.
+            using var migration = connection.BeginTransaction();
+            Execute(connection, migration, "ALTER TABLE duty_slots RENAME TO duty_slots_old");
+            Execute(connection, migration, """
+                CREATE TABLE duty_slots (
+                    calendar         TEXT NOT NULL DEFAULT 'robot',
+                    slot_date        TEXT NOT NULL,
+                    kind             TEXT NOT NULL,
+                    person           TEXT NULL,
+                    state            TEXT NOT NULL,
+                    claimed_by_key   TEXT NULL,
+                    updated_at_utc   TEXT NOT NULL,
+                    label            TEXT NULL,
+                    PRIMARY KEY (calendar, slot_date)
+                )
+                """);
+            Execute(connection, migration, """
+                INSERT INTO duty_slots (calendar, slot_date, kind, person, state, claimed_by_key, updated_at_utc)
+                SELECT 'robot', slot_date, kind, person, state, claimed_by_key, updated_at_utc FROM duty_slots_old
+                """);
+            Execute(connection, migration, "DROP TABLE duty_slots_old");
+            migration.Commit();
+        }
         Execute(connection, """
             CREATE TABLE IF NOT EXISTS duty_slots (
-                slot_date        TEXT PRIMARY KEY NOT NULL,
+                calendar         TEXT NOT NULL DEFAULT 'robot',
+                slot_date        TEXT NOT NULL,
                 kind             TEXT NOT NULL,
                 person           TEXT NULL,
                 state            TEXT NOT NULL,
                 claimed_by_key   TEXT NULL,
-                updated_at_utc   TEXT NOT NULL
+                updated_at_utc   TEXT NOT NULL,
+                label            TEXT NULL,
+                PRIMARY KEY (calendar, slot_date)
             )
             """);
         Execute(connection, """
@@ -65,16 +105,18 @@ public sealed partial class RelayDatabase
                 changed_by  TEXT NOT NULL
             )
             """);
+        if (!ColumnExists(connection, "duty_log", "calendar"))
+            Execute(connection, "ALTER TABLE duty_log ADD COLUMN calendar TEXT NOT NULL DEFAULT 'robot'");
     }
 
-    public long GetDutyRevision()
+    public long GetDutyRevision(string calendar = DutyRobot)
     {
         using var connection = OpenConnection();
-        return GetDutyRevision(connection);
+        return GetDutyRevision(connection, calendar);
     }
 
-    private static long GetDutyRevision(SqliteConnection connection)
-        => long.TryParse(GetDutyMeta(connection, "revision"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var revision) ? revision : 0;
+    private static long GetDutyRevision(SqliteConnection connection, string calendar)
+        => long.TryParse(GetDutyMeta(connection, DutyRevisionKey(calendar)), NumberStyles.Integer, CultureInfo.InvariantCulture, out var revision) ? revision : 0;
 
     private static string? GetDutyMeta(SqliteConnection connection, string key)
     {
@@ -84,11 +126,11 @@ public sealed partial class RelayDatabase
         return command.ExecuteScalar() as string;
     }
 
-    private static void BumpDutyRevision(SqliteConnection connection, SqliteTransaction transaction)
+    private static void BumpDutyRevision(SqliteConnection connection, SqliteTransaction transaction, string calendar)
         => Execute(connection, transaction, """
-            INSERT INTO duty_meta (key, value) VALUES ('revision', '1')
+            INSERT INTO duty_meta (key, value) VALUES (@key, '1')
             ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)
-            """);
+            """, ("@key", DutyRevisionKey(calendar)));
 
     private static int NonQuery(SqliteConnection connection, SqliteTransaction? transaction, string sql, params (string Name, object Value)[] parameters)
     {
@@ -102,10 +144,70 @@ public sealed partial class RelayDatabase
 
     private static string Iso(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-    private static void LogDuty(SqliteConnection connection, SqliteTransaction transaction, DateOnly date, string before, string after, string changedBy)
+    private static void LogDuty(SqliteConnection connection, SqliteTransaction transaction, string calendar, DateOnly date, string before, string after, string changedBy)
         => Execute(connection, transaction,
-            "INSERT INTO duty_log (at_utc, slot_date, before_text, after_text, changed_by) VALUES (@at, @d, @b, @a, @by)",
-            ("@at", Format(DateTimeOffset.UtcNow)), ("@d", Iso(date)), ("@b", before), ("@a", after), ("@by", changedBy));
+            "INSERT INTO duty_log (at_utc, slot_date, before_text, after_text, changed_by, calendar) VALUES (@at, @d, @b, @a, @by, @c)",
+            ("@at", Format(DateTimeOffset.UtcNow)), ("@d", Iso(date)), ("@b", before), ("@a", after), ("@by", changedBy), ("@c", calendar));
+
+    /// <summary>
+    /// Makes the afternoon calendar cover the same days as the robot one, with the same blocked days (weekends and holidays, holiday names
+    /// included). Assignments already made stay; days that left the robot calendar disappear. Returns whether anything changed.
+    /// </summary>
+    private static bool SyncAfternoonDuty(SqliteConnection connection, SqliteTransaction? transaction)
+    {
+        var robot = new Dictionary<string, (string Kind, string? Label)>(StringComparer.Ordinal);
+        var afternoon = new Dictionary<string, (string Kind, string? Label)>(StringComparer.Ordinal);
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = "SELECT calendar, slot_date, kind, label FROM duty_slots";
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                var target = reader.GetString(0) == DutyRobot ? robot : afternoon;
+                target[reader.GetString(1)] = (reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3));
+            }
+        }
+
+        var now = Format(DateTimeOffset.UtcNow);
+        var changed = false;
+        foreach (var (date, day) in robot)
+        {
+            var weekend = DateOnly.ParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture).DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
+            var kind = weekend ? "blocked" : day.Kind;
+            if (!afternoon.TryGetValue(date, out var existing))
+            {
+                NonQuery(connection, transaction,
+                    "INSERT INTO duty_slots (calendar, slot_date, kind, person, state, claimed_by_key, updated_at_utc, label) VALUES ('afternoon', @d, @kind, NULL, 'free', NULL, @now, @label)",
+                    ("@d", date), ("@kind", kind), ("@now", now), ("@label", (object?)day.Label ?? DBNull.Value));
+                changed = true;
+            }
+            else if (existing.Kind != kind || existing.Label != day.Label)
+            {
+                NonQuery(connection, transaction,
+                    "UPDATE duty_slots SET kind = @kind, label = @label, updated_at_utc = @now WHERE calendar = 'afternoon' AND slot_date = @d",
+                    ("@d", date), ("@kind", kind), ("@now", now), ("@label", (object?)day.Label ?? DBNull.Value));
+                changed = true;
+            }
+        }
+        foreach (var date in afternoon.Keys.Where(d => !robot.ContainsKey(d)).ToList())
+        {
+            NonQuery(connection, transaction, "DELETE FROM duty_slots WHERE calendar = 'afternoon' AND slot_date = @d", ("@d", date));
+            changed = true;
+        }
+        return changed;
+    }
+
+    /// <summary>Runs <see cref="SyncAfternoonDuty"/> when the robot calendar moved on since the last sync (cheap check, so every read can call it).</summary>
+    private static void EnsureAfternoonSynced(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        var robotRevision = GetDutyRevision(connection, DutyRobot).ToString(CultureInfo.InvariantCulture);
+        if (GetDutyMeta(connection, "afternoon.syncedRobotRevision") == robotRevision)
+            return;
+        if (SyncAfternoonDuty(connection, transaction))
+            BumpDutyRevision(connection, transaction, DutyAfternoon);
+        Execute(connection, transaction, "INSERT INTO duty_meta (key, value) VALUES ('afternoon.syncedRobotRevision', @v) ON CONFLICT(key) DO UPDATE SET value = @v", ("@v", robotRevision));
+    }
 
     private static string? PersonForKey(SqliteConnection connection, SqliteTransaction? transaction, string key)
     {
@@ -116,10 +218,16 @@ public sealed partial class RelayDatabase
         return command.ExecuteScalar() as string;
     }
 
-    public DutyCalendarDto GetDutyCalendar(Guid deviceId, bool canManage)
+    public DutyCalendarDto GetDutyCalendar(Guid deviceId, bool canManage, string calendar = DutyRobot)
     {
         var key = GetMemberKey(deviceId);
         using var connection = OpenConnection();
+        if (calendar == DutyAfternoon)
+        {
+            using var sync = connection.BeginTransaction();
+            EnsureAfternoonSynced(connection, sync);
+            sync.Commit();
+        }
         var myName = PersonForKey(connection, null, key);
         if (myName is null)
         {
@@ -131,10 +239,12 @@ public sealed partial class RelayDatabase
         var slots = new List<DutySlotDto>();
         using (var command = connection.CreateCommand())
         {
-            command.CommandText = "SELECT slot_date, kind, person, state FROM duty_slots ORDER BY slot_date";
+            command.CommandText = "SELECT slot_date, kind, person, state, label FROM duty_slots WHERE calendar = @c ORDER BY slot_date";
+            command.Parameters.AddWithValue("@c", calendar);
             using var reader = command.ExecuteReader();
             while (reader.Read())
-                slots.Add(new DutySlotDto(reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetString(3)));
+                slots.Add(new DutySlotDto(reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetString(3),
+                    reader.IsDBNull(4) ? null : reader.GetString(4)));
         }
 
         var people = new List<string>();
@@ -147,11 +257,11 @@ public sealed partial class RelayDatabase
                 people.Add(reader.GetString(0));
         }
 
-        return new DutyCalendarDto(GetDutyRevision(connection), GetDutyMeta(connection, "imported_at") is not null, canManage, myName,
+        return new DutyCalendarDto(GetDutyRevision(connection, calendar), GetDutyMeta(connection, "imported_at") is not null, canManage, myName,
             slots.Count(s => s.State == "pending"), slots, people);
     }
 
-    public DutyResult ClaimDuty(Guid deviceId, DateOnly date, bool manager)
+    public DutyResult ClaimDuty(Guid deviceId, DateOnly date, bool manager, string calendar = DutyRobot)
     {
         var key = GetMemberKey(deviceId);
         var actor = GetDeviceDisplayName(deviceId);
@@ -169,84 +279,85 @@ public sealed partial class RelayDatabase
 
         // One conditional UPDATE is the whole race: whoever's statement runs first changes the row, the second finds it no longer free.
         var changed = NonQuery(connection, transaction,
-            "UPDATE duty_slots SET person = @p, state = @s, claimed_by_key = @k, updated_at_utc = @now WHERE slot_date = @d AND kind = 'open' AND state = 'free'",
-            ("@p", person), ("@s", manager ? "confirmed" : "pending"), ("@k", key), ("@now", Format(DateTimeOffset.UtcNow)), ("@d", Iso(date)));
+            "UPDATE duty_slots SET person = @p, state = @s, claimed_by_key = @k, updated_at_utc = @now WHERE calendar = @c AND slot_date = @d AND kind = 'open' AND state = 'free'",
+            ("@p", person), ("@s", manager ? "confirmed" : "pending"), ("@k", key), ("@now", Format(DateTimeOffset.UtcNow)), ("@d", Iso(date)), ("@c", calendar));
         if (changed == 0)
         {
             using var exists = connection.CreateCommand();
             exists.Transaction = transaction;
-            exists.CommandText = "SELECT 1 FROM duty_slots WHERE slot_date = @d";
+            exists.CommandText = "SELECT 1 FROM duty_slots WHERE calendar = @c AND slot_date = @d";
             exists.Parameters.AddWithValue("@d", Iso(date));
+            exists.Parameters.AddWithValue("@c", calendar);
             return exists.ExecuteScalar() is null ? DutyResult.NotFound : DutyResult.Conflict;
         }
 
         if (manager)
-            LogDuty(connection, transaction, date, string.Empty, person, actor);
-        BumpDutyRevision(connection, transaction);
+            LogDuty(connection, transaction, calendar, date, string.Empty, person, actor);
+        BumpDutyRevision(connection, transaction, calendar);
         transaction.Commit();
         return DutyResult.Ok;
     }
 
-    public DutyResult ReleaseDuty(Guid deviceId, DateOnly date, bool manager)
+    public DutyResult ReleaseDuty(Guid deviceId, DateOnly date, bool manager, string calendar = DutyRobot)
     {
         var key = GetMemberKey(deviceId);
         var actor = GetDeviceDisplayName(deviceId);
         using var connection = OpenConnection();
         using var transaction = connection.BeginTransaction();
 
-        var slot = ReadDutySlot(connection, transaction, date);
+        var slot = ReadDutySlot(connection, transaction, calendar, date);
         if (slot is null) return DutyResult.NotFound;
         if (slot.Value.State == "free") return DutyResult.Ok;
         if (!manager && !(slot.Value.State == "pending" && slot.Value.ClaimedByKey == key))
             return DutyResult.Forbidden;
 
         NonQuery(connection, transaction,
-            "UPDATE duty_slots SET person = NULL, state = 'free', claimed_by_key = NULL, updated_at_utc = @now WHERE slot_date = @d",
-            ("@now", Format(DateTimeOffset.UtcNow)), ("@d", Iso(date)));
+            "UPDATE duty_slots SET person = NULL, state = 'free', claimed_by_key = NULL, updated_at_utc = @now WHERE calendar = @c AND slot_date = @d",
+            ("@now", Format(DateTimeOffset.UtcNow)), ("@d", Iso(date)), ("@c", calendar));
         if (slot.Value.State == "confirmed")
-            LogDuty(connection, transaction, date, slot.Value.Person ?? string.Empty, string.Empty, actor);
-        BumpDutyRevision(connection, transaction);
+            LogDuty(connection, transaction, calendar, date, slot.Value.Person ?? string.Empty, string.Empty, actor);
+        BumpDutyRevision(connection, transaction, calendar);
         transaction.Commit();
         return DutyResult.Ok;
     }
 
-    public DutyResult ConfirmDuty(Guid managerDeviceId, DateOnly date)
+    public DutyResult ConfirmDuty(Guid managerDeviceId, DateOnly date, string calendar = DutyRobot)
     {
         var actor = GetDeviceDisplayName(managerDeviceId);
         using var connection = OpenConnection();
         using var transaction = connection.BeginTransaction();
 
-        var slot = ReadDutySlot(connection, transaction, date);
+        var slot = ReadDutySlot(connection, transaction, calendar, date);
         if (slot is null) return DutyResult.NotFound;
         if (slot.Value.State == "confirmed") return DutyResult.Ok;
         if (slot.Value.State != "pending") return DutyResult.Conflict;
 
-        NonQuery(connection, transaction, "UPDATE duty_slots SET state = 'confirmed', updated_at_utc = @now WHERE slot_date = @d AND state = 'pending'",
-            ("@now", Format(DateTimeOffset.UtcNow)), ("@d", Iso(date)));
-        LogDuty(connection, transaction, date, string.Empty, slot.Value.Person ?? string.Empty, actor);
-        BumpDutyRevision(connection, transaction);
+        NonQuery(connection, transaction, "UPDATE duty_slots SET state = 'confirmed', updated_at_utc = @now WHERE calendar = @c AND slot_date = @d AND state = 'pending'",
+            ("@now", Format(DateTimeOffset.UtcNow)), ("@d", Iso(date)), ("@c", calendar));
+        LogDuty(connection, transaction, calendar, date, string.Empty, slot.Value.Person ?? string.Empty, actor);
+        BumpDutyRevision(connection, transaction, calendar);
         transaction.Commit();
         return DutyResult.Ok;
     }
 
     /// <summary>Admin/Modifier put any listed name on any day (a weekend or holiday included), or clear it with a null/empty person.</summary>
-    public DutyResult SetDuty(Guid managerDeviceId, DateOnly date, string? person)
+    public DutyResult SetDuty(Guid managerDeviceId, DateOnly date, string? person, string calendar = DutyRobot)
     {
         var actor = GetDeviceDisplayName(managerDeviceId);
         using var connection = OpenConnection();
         using var transaction = connection.BeginTransaction();
 
-        var slot = ReadDutySlot(connection, transaction, date);
+        var slot = ReadDutySlot(connection, transaction, calendar, date);
         if (slot is null) return DutyResult.NotFound;
         var before = slot.Value.State == "confirmed" ? slot.Value.Person ?? string.Empty : string.Empty;
 
         if (string.IsNullOrWhiteSpace(person))
         {
             NonQuery(connection, transaction,
-                "UPDATE duty_slots SET person = NULL, state = 'free', claimed_by_key = NULL, updated_at_utc = @now WHERE slot_date = @d",
-                ("@now", Format(DateTimeOffset.UtcNow)), ("@d", Iso(date)));
+                "UPDATE duty_slots SET person = NULL, state = 'free', claimed_by_key = NULL, updated_at_utc = @now WHERE calendar = @c AND slot_date = @d",
+                ("@now", Format(DateTimeOffset.UtcNow)), ("@d", Iso(date)), ("@c", calendar));
             if (before.Length > 0)
-                LogDuty(connection, transaction, date, before, string.Empty, actor);
+                LogDuty(connection, transaction, calendar, date, before, string.Empty, actor);
         }
         else
         {
@@ -264,23 +375,24 @@ public sealed partial class RelayDatabase
             if (name is null) return DutyResult.Invalid;
 
             NonQuery(connection, transaction,
-                "UPDATE duty_slots SET person = @p, state = 'confirmed', claimed_by_key = @k, updated_at_utc = @now WHERE slot_date = @d",
-                ("@p", name), ("@k", (object?)memberKey ?? DBNull.Value), ("@now", Format(DateTimeOffset.UtcNow)), ("@d", Iso(date)));
+                "UPDATE duty_slots SET person = @p, state = 'confirmed', claimed_by_key = @k, updated_at_utc = @now WHERE calendar = @c AND slot_date = @d",
+                ("@p", name), ("@k", (object?)memberKey ?? DBNull.Value), ("@now", Format(DateTimeOffset.UtcNow)), ("@d", Iso(date)), ("@c", calendar));
             if (before != name)
-                LogDuty(connection, transaction, date, before, name, actor);
+                LogDuty(connection, transaction, calendar, date, before, name, actor);
         }
 
-        BumpDutyRevision(connection, transaction);
+        BumpDutyRevision(connection, transaction, calendar);
         transaction.Commit();
         return DutyResult.Ok;
     }
 
-    private static (string State, string? Person, string? ClaimedByKey)? ReadDutySlot(SqliteConnection connection, SqliteTransaction transaction, DateOnly date)
+    private static (string State, string? Person, string? ClaimedByKey)? ReadDutySlot(SqliteConnection connection, SqliteTransaction transaction, string calendar, DateOnly date)
     {
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT state, person, claimed_by_key FROM duty_slots WHERE slot_date = @d";
+        command.CommandText = "SELECT state, person, claimed_by_key FROM duty_slots WHERE calendar = @c AND slot_date = @d";
         command.Parameters.AddWithValue("@d", Iso(date));
+        command.Parameters.AddWithValue("@c", calendar);
         using var reader = command.ExecuteReader();
         if (!reader.Read()) return null;
         return (reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2));
@@ -302,7 +414,7 @@ public sealed partial class RelayDatabase
         using (var command = connection.CreateCommand())
         {
             command.Transaction = transaction;
-            command.CommandText = "SELECT slot_date, state, person, claimed_by_key FROM duty_slots";
+            command.CommandText = "SELECT slot_date, state, person, claimed_by_key FROM duty_slots WHERE calendar = 'robot'";
             using var reader = command.ExecuteReader();
             while (reader.Read())
                 existing[reader.GetString(0)] = (reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3));
@@ -310,7 +422,7 @@ public sealed partial class RelayDatabase
         var hadCalendar = existing.Count > 0;
         var now = Format(DateTimeOffset.UtcNow);
 
-        NonQuery(connection, transaction, "DELETE FROM duty_slots");
+        NonQuery(connection, transaction, "DELETE FROM duty_slots WHERE calendar = 'robot'");
         foreach (var slot in parsed.Slots)
         {
             var iso = Iso(slot.Date);
@@ -324,12 +436,12 @@ public sealed partial class RelayDatabase
                 state = "confirmed";
                 person = slot.Person;
                 if (hadCalendar && oldConfirmed != slot.Person)
-                    LogDuty(connection, transaction, slot.Date, oldConfirmed, slot.Person, changedBy);
+                    LogDuty(connection, transaction, DutyRobot, slot.Date, oldConfirmed, slot.Person, changedBy);
             }
             else
             {
                 if (hadCalendar && oldConfirmed.Length > 0)
-                    LogDuty(connection, transaction, slot.Date, oldConfirmed, string.Empty, changedBy);
+                    LogDuty(connection, transaction, DutyRobot, slot.Date, oldConfirmed, string.Empty, changedBy);
                 if (old.State == "pending" && !slot.Blocked)
                 {
                     state = "pending";
@@ -339,9 +451,9 @@ public sealed partial class RelayDatabase
             }
 
             NonQuery(connection, transaction,
-                "INSERT INTO duty_slots (slot_date, kind, person, state, claimed_by_key, updated_at_utc) VALUES (@d, @kind, @p, @s, @k, @now)",
+                "INSERT INTO duty_slots (calendar, slot_date, kind, person, state, claimed_by_key, updated_at_utc, label) VALUES ('robot', @d, @kind, @p, @s, @k, @now, @label)",
                 ("@d", iso), ("@kind", slot.Blocked ? "blocked" : "open"), ("@p", (object?)person ?? DBNull.Value), ("@s", state),
-                ("@k", (object?)claimedBy ?? DBNull.Value), ("@now", now));
+                ("@k", (object?)claimedBy ?? DBNull.Value), ("@now", now), ("@label", slot.Blocked && slot.Label is not null ? slot.Label : DBNull.Value));
         }
 
         var pairings = new Dictionary<string, (string? Key, int Auto)>(StringComparer.Ordinal);
@@ -364,7 +476,8 @@ public sealed partial class RelayDatabase
         Execute(connection, transaction, "INSERT INTO duty_meta (key, value) VALUES ('imported_at', @v) ON CONFLICT(key) DO UPDATE SET value = @v", ("@v", now));
         Execute(connection, transaction, "INSERT INTO duty_meta (key, value) VALUES ('year', @v) ON CONFLICT(key) DO UPDATE SET value = @v",
             ("@v", parsed.Year.ToString(CultureInfo.InvariantCulture)));
-        BumpDutyRevision(connection, transaction);
+        BumpDutyRevision(connection, transaction, DutyRobot);
+        EnsureAfternoonSynced(connection, transaction);
         AutoPairDuty(connection, transaction);
         transaction.Commit();
     }
@@ -375,11 +488,11 @@ public sealed partial class RelayDatabase
         if (!File.Exists(DutyTemplatePath)) return null;
 
         using var connection = OpenConnection();
-        var revision = GetDutyRevision(connection);
+        var revision = GetDutyRevision(connection, DutyRobot);
         var slots = new List<DutyRenderSlot>();
         using (var command = connection.CreateCommand())
         {
-            command.CommandText = "SELECT slot_date, kind, person, state FROM duty_slots ORDER BY slot_date";
+            command.CommandText = "SELECT slot_date, kind, person, state FROM duty_slots WHERE calendar = 'robot' ORDER BY slot_date";
             using var reader = command.ExecuteReader();
             while (reader.Read())
                 slots.Add(new DutyRenderSlot(DateOnly.ParseExact(reader.GetString(0), "yyyy-MM-dd", CultureInfo.InvariantCulture), reader.GetString(1) == "blocked",
@@ -389,7 +502,7 @@ public sealed partial class RelayDatabase
         var log = new List<DutyLogRow>();
         using (var command = connection.CreateCommand())
         {
-            command.CommandText = "SELECT at_utc, slot_date, before_text, after_text, changed_by FROM (SELECT * FROM duty_log ORDER BY id DESC LIMIT 5000) ORDER BY id";
+            command.CommandText = "SELECT at_utc, slot_date, before_text, after_text, changed_by FROM (SELECT * FROM duty_log WHERE calendar = 'robot' ORDER BY id DESC LIMIT 5000) ORDER BY id";
             using var reader = command.ExecuteReader();
             while (reader.Read())
             {
