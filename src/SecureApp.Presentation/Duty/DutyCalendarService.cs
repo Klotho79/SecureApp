@@ -1,0 +1,159 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Json;
+using SecureApp.Domain.Interfaces.Repositories;
+using SecureApp.Domain.Interfaces.Services;
+using SecureApp.Presentation.Infrastructure;
+using SecureApp.Presentation.Transport;
+
+namespace SecureApp.Presentation.Duty;
+
+public sealed record DutySlot(string Date, string Kind, string? Person, string State)
+{
+    public DateOnly DateValue => DateOnly.ParseExact(Date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+}
+
+public sealed record DutyCalendar(long Revision, bool Imported, bool CanManage, string? MyName, int PendingCount, List<DutySlot> Slots, List<string> People);
+
+public sealed record DutyPerson(string Name, string? PairedTo, bool Paired);
+
+public sealed record DutyMember(Guid DeviceId, string DisplayName, string? FormalName);
+
+public sealed record DutyPairing(List<DutyPerson> People, List<DutyMember> Members);
+
+public enum DutyActionResult { Ok, Conflict, NotPaired, Forbidden, Failed }
+
+/// <summary>
+/// Client for the duty roster ("Kalendář služeb"): the relay owns the calendar, this reads it, signs the member up, lets Admin/Modifier
+/// confirm and edit, and keeps a regenerated copy of the workbook on their devices. <see cref="Changed"/> is raised when the relay pushes
+/// "duty-changed" (see <see cref="OnRelayChanged"/>).
+/// </summary>
+public sealed class DutyCalendarService(ISecureVaultKeyStore vault, ITransportSettingsRepository transportSettingsRepository)
+    : RelayServiceBase(vault, transportSettingsRepository, TimeSpan.FromSeconds(30))
+{
+    private const string RevisionPreference = "duty.workbook.revision";
+    private const string CanManagePreference = "duty.canManage";
+    private readonly SemaphoreSlim _workbookGate = new(1, 1);
+
+    public event EventHandler? Changed;
+
+    /// <summary>Where the regenerated workbook lives on this device (Admin/Modifier only).</summary>
+    public static string LocalWorkbookPath => Path.Combine(FileSystem.AppDataDirectory, "duty", "Robotická operativa.xlsx");
+
+    public bool LocalWorkbookExists => File.Exists(LocalWorkbookPath);
+
+    public async Task<DutyCalendar?> GetCalendarAsync(CancellationToken ct = default)
+    {
+        var calendar = await GetJsonAsync<DutyCalendar>("duty/calendar", ct, notFoundAsDefault: true);
+        if (calendar is not null)
+            Preferences.Default.Set(CanManagePreference, calendar.CanManage);
+        return calendar;
+    }
+
+    public Task<DutyActionResult> ClaimAsync(DateOnly date, CancellationToken ct = default) => PostDateAsync("duty/claim", new { Date = Iso(date) }, ct);
+
+    public Task<DutyActionResult> ReleaseAsync(DateOnly date, CancellationToken ct = default) => PostDateAsync("duty/release", new { Date = Iso(date) }, ct);
+
+    public Task<DutyActionResult> ConfirmAsync(DateOnly date, CancellationToken ct = default) => PostDateAsync("duty/confirm", new { Date = Iso(date) }, ct);
+
+    /// <summary>Admin/Modifier: put a listed name on the day, or clear it (null person).</summary>
+    public Task<DutyActionResult> SetAsync(DateOnly date, string? person, CancellationToken ct = default) => PostDateAsync("duty/set", new { Date = Iso(date), Person = person }, ct);
+
+    public Task<DutyPairing?> GetPairingAsync(CancellationToken ct = default) => GetJsonAsync<DutyPairing>("duty/pairing", ct, notFoundAsDefault: true);
+
+    public Task<DutyActionResult> PairAsync(string name, Guid? deviceId, CancellationToken ct = default) => PostDateAsync("duty/pair", new { Name = name, DeviceId = deviceId }, ct);
+
+    /// <summary>Uploads an xlsx as the calendar (first import, or re-import after it was edited in Excel). Returns an error text, or null on success.</summary>
+    public async Task<string?> ImportAsync(Stream xlsx, CancellationToken ct = default)
+    {
+        try
+        {
+            using var request = await CreateRequestAsync(HttpMethod.Post, "duty/import", null, ct);
+            request.Content = new StreamContent(xlsx);
+            request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+            using var response = await Http.SendAsync(request, ct);
+            if (response.IsSuccessStatusCode)
+                return null;
+            var text = await response.Content.ReadAsStringAsync(ct);
+            return response.StatusCode == HttpStatusCode.Forbidden ? "Import smí provést jen Admin nebo Modifier." : text.Trim('"');
+        }
+        catch (Exception ex)
+        {
+            return ex.Message;
+        }
+    }
+
+    /// <summary>
+    /// Brings this device's copy of the workbook up to date (Admin/Modifier). A 304 means nothing changed; a copy that Excel has open
+    /// cannot be replaced, so the revision is not advanced and the next change or page visit retries.
+    /// </summary>
+    public async Task<bool> RefreshWorkbookAsync(CancellationToken ct = default)
+    {
+        if (!await _workbookGate.WaitAsync(0, ct)) return false;
+        try
+        {
+            var known = File.Exists(LocalWorkbookPath) ? Preferences.Default.Get(RevisionPreference, 0L) : 0L;
+            using var request = await CreateRequestAsync(HttpMethod.Get, $"duty/xlsx?since={known}", null, ct);
+            using var response = await Http.SendAsync(request, ct);
+            if (response.StatusCode == HttpStatusCode.Forbidden)
+            {
+                Preferences.Default.Set(CanManagePreference, false);
+                return false;
+            }
+            if (response.StatusCode is HttpStatusCode.NotModified or HttpStatusCode.NotFound)
+                return false;
+            response.EnsureSuccessStatusCode();
+
+            Preferences.Default.Set(CanManagePreference, true);
+            var revision = response.Headers.TryGetValues("X-Duty-Revision", out var values) && long.TryParse(values.FirstOrDefault(), out var parsed) ? parsed : 0L;
+            var bytes = await response.Content.ReadAsByteArrayAsync(ct);
+
+            Directory.CreateDirectory(Path.GetDirectoryName(LocalWorkbookPath)!);
+            var temp = LocalWorkbookPath + ".tmp";
+            await File.WriteAllBytesAsync(temp, bytes, ct);
+            File.Move(temp, LocalWorkbookPath, overwrite: true);
+            Preferences.Default.Set(RevisionPreference, revision);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warning(nameof(DutyCalendarService), "refreshing the local duty workbook failed (an open copy in Excel is the usual reason)", ex);
+            return false;
+        }
+        finally
+        {
+            _workbookGate.Release();
+        }
+    }
+
+    /// <summary>Wired to the transport's "duty-changed" push: tells an open page to reload and, on Admin/Modifier devices, refreshes the workbook copy.</summary>
+    public void OnRelayChanged()
+    {
+        Changed?.Invoke(this, EventArgs.Empty);
+        if (Preferences.Default.Get(CanManagePreference, true))
+            _ = RefreshWorkbookAsync();
+    }
+
+    private async Task<DutyActionResult> PostDateAsync(string path, object body, CancellationToken ct)
+    {
+        try
+        {
+            using var request = await CreateRequestAsync(HttpMethod.Post, path, body, ct);
+            using var response = await Http.SendAsync(request, ct);
+            return response.StatusCode switch
+            {
+                _ when response.IsSuccessStatusCode => DutyActionResult.Ok,
+                HttpStatusCode.Conflict => DutyActionResult.Conflict,
+                HttpStatusCode.UnprocessableEntity => DutyActionResult.NotPaired,
+                HttpStatusCode.Forbidden => DutyActionResult.Forbidden,
+                _ => DutyActionResult.Failed,
+            };
+        }
+        catch
+        {
+            return DutyActionResult.Failed;
+        }
+    }
+
+    private static string Iso(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+}

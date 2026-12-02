@@ -29,6 +29,14 @@ public interface IIdentityBackupService
     /// </summary>
     Task<string> BackupAsync(string email, string passphrase, CancellationToken ct = default);
 
+    /// <summary>
+    /// Automatic account backup (2026-11-21, user: the app must do it, the user shouldn't have to back up): encrypts
+    /// this device's chat identity with <paramref name="passphrase"/> (the account password) and uploads it to the relay
+    /// only — no file, no share sheet. Throws if the upload fails, so the caller can retry later. Marks the account as
+    /// backed up on success.
+    /// </summary>
+    Task BackupToRelayAsync(string email, string passphrase, CancellationToken ct = default);
+
     /// <summary>Restores identity from a local backup file's raw bytes (as picked via a file picker). Throws if the passphrase is wrong or the file isn't a recognized backup.</summary>
     Task RestoreFromFileAsync(byte[] fileBytes, string passphrase, CancellationToken ct = default);
 

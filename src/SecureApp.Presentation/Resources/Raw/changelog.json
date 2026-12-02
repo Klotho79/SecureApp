@@ -1,5 +1,113 @@
 [
   {
+    "version": "0.1.54",
+    "code": 160,
+    "date": "2. 12. 2026",
+    "items": [
+      "Nová stránka „Robotická operativa“ na Nástěnce: kalendář, do kterého se členové sami zapisují na volné dny služby (vždy jen pod svým jménem). Zápis vidí všichni hned, kdo je rychlejší, vyhrává.",
+      "Admin a Modifier zápisy potvrzují nebo odmítají, mohou upravit kohokoli, párují jména ze souboru se členy a nahrávají kalendář z xlsx. Soubor „Robotická operativa.xlsx“ se na jejich zařízeních obnovuje sám."
+    ]
+  },
+  {
+    "version": "0.1.53",
+    "code": 159,
+    "date": "30. 11. 2026",
+    "items": [
+      "Oznámení se čtou na Nástěnce: tlačítko „📢 Oznámení“ se zvýrazní a ukáže počet, dokud je něco neotevřeného. Po otevření uvidíte oznámení z posledních 7 dní, starší jsou už jen ve svých záložkách a složkách (a najdete je hledáním).",
+      "Admin a Modifier píšou oznámení tlačítkem „+ Oznámení“ vedle „+ Nový chat“ v Chatech. Záložky a složky vytváří Admin nebo Modifier v Oznámení → Záložky.",
+      "Oznámení mají jen jeden nadpis, tlačítka „Záložky“ a „+ Nové“ jsou v horní liště.",
+      "Admin → Zprávy: počet potvrzení se dá obnovit tlačítkem „↻ Obnovit“ (po odeslání ukazoval vždy 0)."
+    ]
+  },
+  {
+    "version": "0.1.52",
+    "code": 158,
+    "date": "29. 11. 2026",
+    "items": [
+      "Oznámení (Chaty → 📢 Oznámení): přehledný archiv se záložkami a složkami. Oznámení můžete zpětně dohledávat a hledat v nich, hvězdičkou si je označit jako důležité pro sebe. Admin a Modifier píšou oznámení, označují důležitá pro všechny, nastavují krátkou platnost (např. výpadek léku) a upravují záložky i složky.",
+      "Systémová zpráva na celou obrazovku (okno v okně) se přesunula do Nastavení → Admin → Zprávy.",
+      "Zálohu účtu uloží appka jako soubor .sabackup do složky Stažené.",
+      "Zařízení téže osoby se na serveru spojují přesněji podle identity osoby."
+    ]
+  },
+  {
+    "version": "0.1.51",
+    "code": 157,
+    "date": "23. 11. 2026",
+    "items": [
+      "Záloha historie šifrovaných chatů na relay: zašifrovaná heslem účtu, na novém zařízení se obnoví spolu s účtem (Nastavení → Heslo a záloha účtu, jen telefony). Po aktualizaci jednou zadejte heslo účtu znovu přes „Změnit heslo účtu“.",
+      "Nešifrované chaty: přílohy (soubory do 50 MB), přejmenování skupiny a nabídka ⋯ v seznamu chatů (členové, název, opustit).",
+      "Admin: seznam čekajících pozvánek se zrušením, odebraní členové s rychlým novým pozváním a reset zálohy účtu člena, který ztratil heslo."
+    ]
+  },
+  {
+    "version": "0.1.50",
+    "code": 156,
+    "date": "22. 11. 2026",
+    "items": [
+      "Nešifrované chaty: klepnutím na bublinu zprávu zkopírujete, vlastní zprávu můžete smazat pro všechny („Zpráva byla smazána“).",
+      "Rozpis: služba, která už na Opicentru není (odebraná nebo přesunutá), se při synchronizaci odstraní z Rozpisu i widgetu. Ručně zadané záznamy se nemění.",
+      "Appka už neposílá serveru neplatný e-mail z profilu dokola."
+    ]
+  },
+  {
+    "version": "0.1.49",
+    "code": 155,
+    "date": "22. 11. 2026",
+    "items": [
+      "Nastavení: záložky jsou jen Uživatel, Zařízení a Admin. Opicentrum (a PICC) je podzáložka v Uživatel.",
+      "Bezpečnější přihlášení dalšího zařízení: appka teď při přihlášení ke stávajícímu účtu dokládá heslo účtu, takže se zařízení připojí samo a nikdo jiný se jen podle e-mailu připojit nemůže.",
+      "Zařízení → Připojení: nová volba „Už mám účet na jiném zařízení“ (e-mail + heslo účtu obnoví stejnou identitu).",
+      "Uživatel → Účet: „Změnit heslo účtu“. U účtu vytvořeného před touto verzí heslo nastavte jednou znovu (může být stejné)."
+    ]
+  },
+  {
+    "version": "0.1.48",
+    "code": 154,
+    "date": "22. 11. 2026",
+    "items": [
+      "Nastavení: hlavní záložky se vejdou na jeden řádek bez zalamování a ořezávání — Uživatel, Zařízení, Opicentrum, Admin.",
+      "Heslo účtu a záloha účtu jsou teď v Uživatel → Účet (karta „Heslo a záloha účtu“). Při první aktivaci se heslo stále zadává v Zařízení → Připojení.",
+      "Opicentrum je samostatná záložka (Rozpis, u PICC týmu i PICC)."
+    ]
+  },
+  {
+    "version": "0.1.47",
+    "code": 153,
+    "date": "21. 11. 2026",
+    "items": [
+      "Chaty: jedno tlačítko „+ Nový chat“ vedle nadpisu. V okně je zaškrtávátko „Šifrovaný“; vybraný jeden člověk je chat dvou, víc lidí je skupina. Nešifrované chaty jsou teď i na PC.",
+      "Jeden seznam chatů: každý člověk má jeden řádek a značky 🔒/🔓 ukazují, jaké chaty s ním máte. Máte-li oba druhy, po klepnutí vyberete, který otevřít. S každým člověkem může být nejvýš jeden šifrovaný a jeden nešifrovaný chat — o nový chat požádáte-li, založí se ten druhý druh.",
+      "Nástěnka: na zařízení, které ještě není aktivované, se ukáže uvítací karta — „Mám pozvánku“, „Mám účet z jiného zařízení“, „Chci přístup“.",
+      "Pozvánka z odkazu teď otevře přímo správné místo v Nastavení (dřív skončila na prázdném profilu).",
+      "Nastavení je přehlednější: Uživatel / Zařízení / Pracoviště (Opicentrum, PICC) / Admin. Záloha účtu je automatická, ruční záloha a obnova je sbalená jako pokročilá volba.",
+      "Admin: pozvání nového člověka a přístup do sítě (WireGuard) jsou jeden postup — stačí zaškrtnout „Přidat i přístup do sítě“."
+    ]
+  },
+  {
+    "version": "0.1.46",
+    "code": 152,
+    "date": "21. 11. 2026",
+    "items": [
+      "Pozvánky: admin v Nastavení → Admin → „Pozvat člověka“ zadá jméno, e-mail a roli a dostane odkaz a QR kód. Pozvaný ho otevře, stáhne appku, zvolí heslo a je schválený hned — nikdo nic neopisuje ani nečeká na schválení.",
+      "Na telefonu se appka z odkazu otevře sama a předvyplní e-mail. Na PC stačí odkaz vložit při zakládání profilu — vyplní se jméno i e-mail a zbývá jen heslo.",
+      "Pozvánka platí jednou, jen pro daný e-mail a omezenou dobu (výchozí 72 hodin)."
+    ]
+  },
+  {
+    "version": "0.1.45",
+    "code": 151,
+    "date": "21. 11. 2026",
+    "items": [
+      "Jeden účet na víc zařízeních: další telefon nebo PC se stejným e-mailem, který už má schválené zařízení, se aktivuje hned, bez čekání na admina, a převezme roli. Nový, neznámý e-mail dál schvaluje admin.",
+      "Heslo účtu: zadáte ho jednou při aktivaci (nebo jednorázově v Nastavení → „Zabezpečení účtu“) a appka pak sama průběžně zálohuje vaši identitu — nic zálohovat nemusíte. Heslo si zapamatujte, bez něj se na novém zařízení nepřihlásíte.",
+      "Nový PC (Windows): na přihlašovací obrazovce je „Přihlásit se existujícím účtem“ — zadáte e-mail a heslo účtu a PC se stane součástí stejného účtu, včetně stejné šifrovací identity.",
+      "Nové nešifrované chaty (jen v mobilu): tlačítko „🔓 Nešifrované chaty“ na záložce Chaty. Dva lidé nebo skupina, stejné vlákno vidíte na všech svých zařízeních, s nepřečtenými zprávami a upozorněním. Zprávy NEJSOU šifrované end-to-end — vidí je i server — proto je to jasně označené. Skupinu spravuje zakladatel nebo admin (přidat, odebrat), opustit ji může každý.",
+      "Chat je jen v mobilu: na PC záložka Chaty zmizela (šifrované i nešifrované chaty tam dál nejsou potřeba).",
+      "Admin teď umí některé funkce za provozu vypínat a zapínat bez nové verze appky (nastavení na serveru)."
+    ]
+  },
+  {
     "version": "0.1.44",
     "code": 150,
     "date": "20. 11. 2026",

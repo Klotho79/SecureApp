@@ -105,9 +105,9 @@ public sealed class NotificationRepository : INotificationRepository
             """
             INSERT INTO notifications (
                 id, title, body, category, priority, is_read, is_archived, is_manually_important,
-                related_chat_session_id, related_group_chat_id, related_library_file_id,
+                related_chat_session_id, related_group_chat_id, related_library_file_id, related_plain_chat_id,
                 created_at_utc, modified_at_utc
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             notification.Id.ToString(),
             notification.Title,
@@ -120,6 +120,7 @@ public sealed class NotificationRepository : INotificationRepository
             notification.RelatedChatSessionId?.ToString(),
             notification.RelatedGroupChatId?.ToString(),
             notification.RelatedLibraryFileId?.ToString(),
+            notification.RelatedPlainChatId?.ToString(),
             Format(notification.CreatedAtUtc),
             Format(notification.ModifiedAtUtc));
         WidgetRefreshSignal.Raise();
@@ -174,6 +175,21 @@ public sealed class NotificationRepository : INotificationRepository
         return rows.Select(r => Guid.Parse(r.Id)).ToList();
     }
 
+    public async Task<IReadOnlyList<Guid>> MarkPlainChatReadAsync(Guid plainChatId, CancellationToken ct = default)
+    {
+        var connection = await _connectionFactory.GetConnectionAsync(ct);
+        var rows = await connection.QueryAsync<NotificationRow>(
+            "SELECT * FROM notifications WHERE is_read = 0 AND related_plain_chat_id = ?", plainChatId.ToString());
+        if (rows.Count == 0) return [];
+
+        var now = Format(DateTimeOffset.UtcNow);
+        foreach (var row in rows)
+            await connection.ExecuteAsync("UPDATE notifications SET is_read = 1, modified_at_utc = ? WHERE id = ?", now, row.Id);
+
+        WidgetRefreshSignal.Raise();
+        return rows.Select(r => Guid.Parse(r.Id)).ToList();
+    }
+
     private static Notification ToEntity(NotificationRow row)
     {
         var entity = EntityMaterializer.Create<Notification>();
@@ -190,6 +206,7 @@ public sealed class NotificationRepository : INotificationRepository
         EntityMaterializer.Set(entity, nameof(Notification.RelatedChatSessionId), row.RelatedChatSessionId is null ? null : (Guid?)Guid.Parse(row.RelatedChatSessionId));
         EntityMaterializer.Set(entity, nameof(Notification.RelatedGroupChatId), row.RelatedGroupChatId is null ? null : (Guid?)Guid.Parse(row.RelatedGroupChatId));
         EntityMaterializer.Set(entity, nameof(Notification.RelatedLibraryFileId), row.RelatedLibraryFileId is null ? null : (Guid?)Guid.Parse(row.RelatedLibraryFileId));
+        EntityMaterializer.Set(entity, nameof(Notification.RelatedPlainChatId), row.RelatedPlainChatId is null ? null : (Guid?)Guid.Parse(row.RelatedPlainChatId));
         return entity;
     }
 

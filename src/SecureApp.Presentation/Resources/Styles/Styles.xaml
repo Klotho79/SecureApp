@@ -117,6 +117,20 @@
         <Setter Property="Padding" Value="10,6" />
         <Setter Property="MinimumHeightRequest" Value="34" />
         <Setter Property="Margin" Value="0,0,6,6" />
+        <Setter Property="LineBreakMode" Value="NoWrap" />
+    </Style>
+
+    <!-- Settings main tabs (2026-11-22, user: "není ani jedno s kompletním názvem... vypadá to neprofesionálně, zalamování
+         textu je divné"): four equal-width buttons in a row. The ordinary button style (14,10 padding, user-scalable
+         AppFontSize) left room for only 4-5 letters on a phone, so the labels were cut ("Uživ…") or wrapped. Fixed small
+         font, tight padding, one line only, still a comfortable tap height. -->
+    <Style x:Key="MainTabButton" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Padding" Value="2,0" />
+        <Setter Property="MinimumHeightRequest" Value="38" />
+        <Setter Property="HeightRequest" Value="38" />
+        <Setter Property="MinimumWidthRequest" Value="0" />
+        <Setter Property="LineBreakMode" Value="NoWrap" />
     </Style>
 
     <!-- Section heading within a page (e.g. Settings' "Relay"/"My Contact Card" groups) —

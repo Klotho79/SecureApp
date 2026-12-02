@@ -74,6 +74,29 @@ public sealed record ActivationRequestRecord(
     DateTimeOffset CreatedAtUtc,
     Guid? AssignedDeviceId);
 
+/// <summary>One unencrypted chat (2026-11-21) — see the plain_chats table's schema remarks in <see cref="RelayDatabase.Initialize"/>. <c>MemberDeviceIds</c> are the devices the chat was addressed to; every sibling device of each is a member too.</summary>
+public sealed record PersonInviteRecord(string DisplayName, string Email, DateTimeOffset ExpiresAtUtc);
+
+public sealed record RemovedMemberRecord(long Id, string DisplayName, string? Email, int? Role, DateTimeOffset RemovedAtUtc);
+
+/// <summary>An admin announcement (2026-11-28) shown to every device until it acknowledges it. Level: 0 info, 1 important, 2 critical.</summary>
+public sealed record AnnouncementRecord(Guid Id, string Title, string Body, int Level, DateTimeOffset CreatedAtUtc, DateTimeOffset? ExpiresAtUtc);
+
+/// <summary>An announcement as the admin sees it: how many devices acknowledged it out of how many exist.</summary>
+public sealed record AdminAnnouncementRecord(Guid Id, string Title, string Body, int Level, DateTimeOffset CreatedAtUtc, DateTimeOffset? ExpiresAtUtc, int AckCount, int DeviceCount);
+
+/// <summary>A tab (no parent) or folder (has a parent) of the Oznámení archive (2026-11-29). Siblings are ordered by <c>SortOrder</c>.</summary>
+public sealed record NoticeSectionRecord(Guid Id, Guid? ParentId, string Name, int SortOrder);
+
+/// <summary>One notice of the archive. <c>ContentBlob</c> is opaque ciphertext (title + text, encrypted client-side with the shared community key); <c>Important</c> is the Admin/Modifier flag, <c>ExpiresAtUtc</c> marks it as no longer current (it stays findable).</summary>
+public sealed record NoticeRecord(Guid Id, Guid? SectionId, string ContentBlob, bool Important, DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc, DateTimeOffset? ExpiresAtUtc, Guid AuthorDeviceId, string AuthorDisplayName);
+
+public sealed record OpenPersonInviteRecord(string Id, string DisplayName, string Email, int Role, DateTimeOffset CreatedAtUtc, DateTimeOffset ExpiresAtUtc);
+public sealed record PlainChatRecord(Guid Id, string? Title, bool IsGroup, DateTimeOffset CreatedAtUtc, IReadOnlyList<Guid> MemberDeviceIds, Guid CreatedByDeviceId);
+
+public sealed record PlainMessageRecord(long Seq, Guid Id, Guid ChatId, Guid SenderDeviceId, string Body, DateTimeOffset CreatedAtUtc,
+    Guid? AttachmentId = null, string? AttachmentName = null, long? AttachmentSize = null);
+
 /// <summary>One registered device for the admin's device-management list (2.1, 2026-09-17) — see <see cref="RelayDatabase.GetAllDevicesWithStatus"/>'s own remarks.</summary>
 public sealed record RegisteredDeviceRecord(
     Guid Id,
@@ -93,7 +116,7 @@ public sealed record RegisteredDeviceRecord(
 /// <c>MessageEnvelope</c> JSON), so the only genuinely sensitive data here is device secrets —
 /// and those are salted + HMAC-hashed, never stored raw.
 /// </summary>
-public sealed class RelayDatabase
+public sealed partial class RelayDatabase
 {
     private readonly string _connectionString;
 
@@ -111,13 +134,24 @@ public sealed class RelayDatabase
 
         LibraryFilesDirectory = configuration["SECUREAPP_RELAY_LIBRARY_DIR"] ?? Path.Combine(AppContext.BaseDirectory, "library-files");
         Directory.CreateDirectory(LibraryFilesDirectory);
+
+        // Plain-chat attachments sit next to the library blobs (same mounted volume in production).
+        PlainAttachmentsDirectory = configuration["SECUREAPP_RELAY_PLAIN_ATTACHMENTS_DIR"]
+            ?? Path.Combine(Path.GetDirectoryName(Path.GetFullPath(LibraryFilesDirectory)) ?? AppContext.BaseDirectory, "plain-attachments");
+        Directory.CreateDirectory(PlainAttachmentsDirectory);
     }
+
+    /// <summary>Where the files attached to unencrypted-chat messages live on disk (2026-11-23) — deliberately readable by the relay, like the chat text itself.</summary>
+    public string PlainAttachmentsDirectory { get; }
+
+    public string GetPlainAttachmentPath(Guid attachmentId) => Path.Combine(PlainAttachmentsDirectory, attachmentId.ToString("N") + ".bin");
 
     public string GetLibraryFilePath(Guid id) => Path.Combine(LibraryFilesDirectory, id.ToString("N") + ".bin");
 
     public void Initialize()
     {
         using var connection = OpenConnection();
+        InitializeDuty(connection);
         Execute(connection, """
             CREATE TABLE IF NOT EXISTS devices (
                 id                TEXT PRIMARY KEY NOT NULL,
@@ -742,6 +776,23 @@ public sealed class RelayDatabase
                 updated_at_utc    TEXT NOT NULL
             )
             """);
+        // 2026-11-22 (Verze B): which person a backup belongs to. Set only when the upload was made by an authenticated
+        // device (the e-mail the admin approved for it), so "I know the lookup key of a backup owned by THIS e-mail" is
+        // proof of knowing that account's password — see IsIdentityBackupOwnedBy and POST /activation/request.
+        if (!ColumnExists(connection, "identity_backups", "owner_email"))
+            Execute(connection, "ALTER TABLE identity_backups ADD COLUMN owner_email TEXT NULL");
+        // 2026-11-22 (Verze B): the sealed history of a person's encrypted chats. The relay only ever holds an opaque blob
+        // (AES-GCM under an Argon2id key derived from e-mail + account password on the device) plus the one before it, kept
+        // so a bad upload can never destroy the only good copy.
+        Execute(connection, """
+            CREATE TABLE IF NOT EXISTS chat_history_backups (
+                lookup_id         TEXT PRIMARY KEY NOT NULL,
+                owner_email       TEXT NOT NULL,
+                blob              BLOB NOT NULL,
+                previous_blob     BLOB NULL,
+                updated_at_utc    TEXT NOT NULL
+            )
+            """);
         // Shared company workplace catalog (2026-09-20, NOTIFICATION_HUB_SPEC.md Phase 5) — same
         // reference-catalog shape as shared_contacts right above; the personal day-by-day schedule
         // that references these by id/name snapshot stays local per-device (see WorkAssignment's
@@ -815,6 +866,136 @@ public sealed class RelayDatabase
             )
             """);
 
+        // Remote config / feature flags (2026-11-21, user's own ask — see
+        // plans/ACCOUNTS_MULTIDEVICE_PLAN.md's Milestone F: "fewer rebuilds per change"). A plain
+        // key/value store any already-activated device reads whole via GET /config (polled on
+        // launch, short-TTL client cache — see IRemoteConfigService's own remarks) and only an admin
+        // writes via POST /admin/config (X-Admin-Secret, same gate as every other /admin/* route).
+        // Deliberately untyped TEXT values (not bool/int columns) — the client decides how to parse
+        // each key it actually knows about, so a brand-new flag never needs a schema change here.
+        Execute(connection, """
+            CREATE TABLE IF NOT EXISTS remote_config (
+                key               TEXT PRIMARY KEY NOT NULL,
+                value             TEXT NOT NULL,
+                updated_at_utc    TEXT NOT NULL
+            )
+            """);
+
+        // Person invitations (2026-11-21, user's own ask: "jednoduche predani apky a vytvoreni uctu ... musi to
+        // fungovat") — an admin names a person + e-mail, the relay mints an unguessable token behind a link/QR, and
+        // the invited person's first activation request carries it: a valid, unexpired, unused token for THAT e-mail
+        // approves the request on the spot (no admin click). Only the SHA-256 of the token is stored, so a copy of
+        // relay.db3 never yields a usable link. Additive table; an old client never sends a token and is unaffected.
+        Execute(connection, """
+            CREATE TABLE IF NOT EXISTS person_invites (
+                token_hash            TEXT PRIMARY KEY NOT NULL,
+                email                 TEXT NOT NULL,
+                display_name          TEXT NOT NULL,
+                role                  INTEGER NOT NULL DEFAULT 1,
+                created_by_device_id  TEXT NULL,
+                created_at_utc        TEXT NOT NULL,
+                expires_at_utc        TEXT NOT NULL,
+                consumed_at_utc       TEXT NULL
+            )
+            """);
+
+        // Unencrypted chat (2026-11-21, plans/ACCOUNTS_MULTIDEVICE_PLAN.md Milestone C) — a classic server-stored chat,
+        // deliberately NOT end-to-end encrypted (the user's own split: encrypted chat stays bound to one device, this
+        // one must show up on every device of a person). Plain text on purpose — the relay can read it, unlike the
+        // outbox. A member is stored as the device the chat was addressed to; every device of the same person
+        // (GetSiblingDevices) sees the chat too, so a new phone gets the whole history with no sync protocol.
+        // seq (AUTOINCREMENT) is the clients' monotonic "give me what's new" cursor.
+        Execute(connection, """
+            CREATE TABLE IF NOT EXISTS plain_chats (
+                id                    TEXT PRIMARY KEY NOT NULL,
+                title                 TEXT NULL,
+                is_group              INTEGER NOT NULL,
+                created_by_device_id  TEXT NOT NULL,
+                created_at_utc        TEXT NOT NULL
+            )
+            """);
+        Execute(connection, """
+            CREATE TABLE IF NOT EXISTS plain_chat_members (
+                chat_id           TEXT NOT NULL,
+                member_device_id  TEXT NOT NULL,
+                added_at_utc      TEXT NOT NULL,
+                PRIMARY KEY (chat_id, member_device_id)
+            )
+            """);
+        Execute(connection, "CREATE INDEX IF NOT EXISTS ix_plain_chat_members_device ON plain_chat_members(member_device_id)");
+        Execute(connection, """
+            CREATE TABLE IF NOT EXISTS plain_messages (
+                seq               INTEGER PRIMARY KEY AUTOINCREMENT,
+                id                TEXT NOT NULL UNIQUE,
+                chat_id           TEXT NOT NULL,
+                sender_device_id  TEXT NOT NULL,
+                body              TEXT NOT NULL,
+                created_at_utc    TEXT NOT NULL
+            )
+            """);
+        Execute(connection, "CREATE INDEX IF NOT EXISTS ix_plain_messages_chat ON plain_messages(chat_id, seq)");
+        // 2026-11-23 (Verze B): who was removed from the community, so an admin can bring them back with an invitation.
+        Execute(connection, """
+            CREATE TABLE IF NOT EXISTS removed_members (
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                display_name    TEXT NOT NULL,
+                email           TEXT NULL,
+                role            INTEGER NULL,
+                removed_at_utc  TEXT NOT NULL
+            )
+            """);
+        // 2026-11-28: admin announcements (one-way). A device keeps being shown an announcement until it acknowledges it
+        // (one row in system_message_acks per device); an expired one is no longer offered.
+        Execute(connection, """
+            CREATE TABLE IF NOT EXISTS system_messages (
+                id              TEXT PRIMARY KEY NOT NULL,
+                title           TEXT NOT NULL,
+                body            TEXT NOT NULL,
+                level           INTEGER NOT NULL,
+                created_at_utc  TEXT NOT NULL,
+                expires_at_utc  TEXT NULL
+            )
+            """);
+        Execute(connection, """
+            CREATE TABLE IF NOT EXISTS system_message_acks (
+                message_id      TEXT NOT NULL,
+                device_id       TEXT NOT NULL,
+                acked_at_utc    TEXT NOT NULL,
+                PRIMARY KEY (message_id, device_id)
+            )
+            """);
+        // 2026-11-29: the Oznámení archive in Chaty — tabs/folders (a tree) and the notices in them. The text is ciphertext
+        // (shared community key, like the board); who may write is decided by the endpoints (Admin/Modifier).
+        Execute(connection, """
+            CREATE TABLE IF NOT EXISTS notice_sections (
+                id              TEXT PRIMARY KEY NOT NULL,
+                parent_id       TEXT NULL,
+                name            TEXT NOT NULL,
+                sort_order      INTEGER NOT NULL,
+                created_at_utc  TEXT NOT NULL
+            )
+            """);
+        Execute(connection, """
+            CREATE TABLE IF NOT EXISTS notices (
+                id               TEXT PRIMARY KEY NOT NULL,
+                section_id       TEXT NULL,
+                content_blob     TEXT NOT NULL,
+                important        INTEGER NOT NULL DEFAULT 0,
+                created_at_utc   TEXT NOT NULL,
+                updated_at_utc   TEXT NOT NULL,
+                expires_at_utc   TEXT NULL,
+                author_device_id TEXT NOT NULL
+            )
+            """);
+        // 2026-11-23 (Verze B): a file of any type attached to a plain-chat message. The bytes live on disk
+        // (PlainAttachmentsDirectory, named by attachment id), the row only remembers the id, the original name and the size.
+        if (!ColumnExists(connection, "plain_messages", "attachment_id"))
+        {
+            Execute(connection, "ALTER TABLE plain_messages ADD COLUMN attachment_id TEXT NULL");
+            Execute(connection, "ALTER TABLE plain_messages ADD COLUMN attachment_name TEXT NULL");
+            Execute(connection, "ALTER TABLE plain_messages ADD COLUMN attachment_size INTEGER NULL");
+        }
+
         // Device recovery tokens (2026-11-03, public-HTTPS security audit): /self-register used to need
         // no credential at all — "reachable on the VPN/LAN" WAS the credential, which stops being true
         // once the relay is reachable over the public internet. A fresh, high-entropy token is minted by
@@ -883,6 +1064,85 @@ public sealed class RelayDatabase
         command.Parameters.AddWithValue("@code", code);
         command.Parameters.AddWithValue("@now", Format(DateTimeOffset.UtcNow));
         return command.ExecuteNonQuery() > 0;
+    }
+
+    private static string HashInviteToken(string token) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token.Trim())));
+
+    /// <summary>Mints a person invitation (see <c>person_invites</c>' schema remarks). The returned token is the only copy — just its hash is stored. Base64url so it drops straight into a URL path.</summary>
+    public string CreatePersonInvite(string displayName, string email, int role, Guid? createdByDeviceId, TimeSpan validFor, out DateTimeOffset expiresAtUtc)
+    {
+        var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)).Replace('+', '-').Replace('/', '_').TrimEnd('=');
+        expiresAtUtc = DateTimeOffset.UtcNow.Add(validFor);
+
+        using var connection = OpenConnection();
+        Execute(connection,
+            "INSERT INTO person_invites (token_hash, email, display_name, role, created_by_device_id, created_at_utc, expires_at_utc, consumed_at_utc) VALUES (@hash, @email, @name, @role, @by, @now, @expires, NULL)",
+            ("@hash", HashInviteToken(token)), ("@email", email.Trim().ToLowerInvariant()), ("@name", displayName.Trim()), ("@role", role),
+            ("@by", createdByDeviceId is { } id ? id.ToString() : DBNull.Value),
+            ("@now", Format(DateTimeOffset.UtcNow)), ("@expires", Format(expiresAtUtc)));
+        return token;
+    }
+
+    /// <summary>Invitations that can still be used (unused, unexpired), newest first — what an admin sees and may revoke. The id is the stored token hash: it identifies the row without revealing a usable link.</summary>
+    public IReadOnlyList<OpenPersonInviteRecord> ListOpenPersonInvites()
+    {
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT token_hash, display_name, email, role, created_at_utc, expires_at_utc FROM person_invites WHERE consumed_at_utc IS NULL AND expires_at_utc > @now ORDER BY created_at_utc DESC";
+        command.Parameters.AddWithValue("@now", Format(DateTimeOffset.UtcNow));
+        using var reader = command.ExecuteReader();
+        var result = new List<OpenPersonInviteRecord>();
+        while (reader.Read())
+            result.Add(new OpenPersonInviteRecord(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetInt32(3),
+                DateTimeOffset.Parse(reader.GetString(4), System.Globalization.CultureInfo.InvariantCulture),
+                DateTimeOffset.Parse(reader.GetString(5), System.Globalization.CultureInfo.InvariantCulture)));
+        return result;
+    }
+
+    /// <summary>Withdraws a still-open invitation (its link stops working at once). False when it does not exist or was already used.</summary>
+    public bool RevokePersonInvite(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id) || id.Length > 128) return false;
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM person_invites WHERE token_hash = @id AND consumed_at_utc IS NULL";
+        command.Parameters.AddWithValue("@id", id.Trim());
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    /// <summary>Read-only look at a still-valid (unused, unexpired) invitation — never consumes it. Null when unknown, used or expired.</summary>
+    public PersonInviteRecord? PeekPersonInvite(string token)
+    {
+        if (string.IsNullOrWhiteSpace(token) || token.Length > 128) return null;
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT display_name, email, expires_at_utc FROM person_invites WHERE token_hash = @hash AND consumed_at_utc IS NULL AND expires_at_utc > @now";
+        command.Parameters.AddWithValue("@hash", HashInviteToken(token));
+        command.Parameters.AddWithValue("@now", Format(DateTimeOffset.UtcNow));
+        using var reader = command.ExecuteReader();
+        return reader.Read()
+            ? new PersonInviteRecord(reader.GetString(0), reader.GetString(1), DateTimeOffset.Parse(reader.GetString(2), System.Globalization.CultureInfo.InvariantCulture))
+            : null;
+    }
+
+    /// <summary>Atomically consumes a valid invitation, but only for the e-mail it was issued for — a token forwarded to someone typing a different e-mail does nothing. Returns the role the admin chose, or null when nothing was consumed. Same race-safe single-UPDATE shape as <see cref="TryConsumeInvite"/> (RETURNING makes the role read part of that one statement).</summary>
+    public int? TryConsumePersonInvite(string token, string email)
+    {
+        if (string.IsNullOrWhiteSpace(token) || token.Length > 128 || string.IsNullOrWhiteSpace(email)) return null;
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE person_invites
+            SET consumed_at_utc = @now
+            WHERE token_hash = @hash AND email = @email AND consumed_at_utc IS NULL AND expires_at_utc > @now
+            RETURNING role
+            """;
+        command.Parameters.AddWithValue("@hash", HashInviteToken(token));
+        command.Parameters.AddWithValue("@email", email.Trim().ToLowerInvariant());
+        command.Parameters.AddWithValue("@now", Format(DateTimeOffset.UtcNow));
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? reader.GetInt32(0) : null;
     }
 
     /// <summary>Stores an already-created WireGuard client's config behind a one-time pickup code — see <c>wireguard_pickup_codes</c>'s own schema remarks.</summary>
@@ -1066,6 +1326,7 @@ public sealed class RelayDatabase
         var id = deviceId.ToString();
         using var connection = OpenConnection();
         ArchiveDeviceLogs(connection, deviceId);
+        RememberRemovedMember(connection, deviceId);
 
         var wgClients = new List<string>();
         using (var command = connection.CreateCommand())
@@ -1100,6 +1361,419 @@ public sealed class RelayDatabase
         transaction.Commit();
         return wgClients;
     }
+
+    /// <summary>
+    /// Notes who a deregistered device belonged to (name, e-mail, role) BEFORE its rows are deleted (2026-11-23, Verze B), so an
+    /// admin can invite the person back with one tap instead of retyping. Only a device that still has its <c>devices</c> row
+    /// is noted (re-running a half-finished deregistration must not add a second line), and a person who already has another
+    /// device is not "removed" at all — only the last device counts.
+    /// </summary>
+    private static void RememberRemovedMember(SqliteConnection connection, Guid deviceId)
+    {
+        string? name;
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT COALESCE((SELECT display_name FROM directory_entries WHERE device_id = @id), display_name) FROM devices WHERE id = @id";
+            command.Parameters.AddWithValue("@id", deviceId.ToString());
+            name = command.ExecuteScalar() as string;
+        }
+        if (string.IsNullOrWhiteSpace(name)) return;
+
+        var email = GetMemberEmail(connection, deviceId);
+        if (!string.IsNullOrWhiteSpace(email))
+        {
+            using var others = connection.CreateCommand();
+            others.CommandText = "SELECT COUNT(*) FROM device_emails WHERE LOWER(TRIM(email)) = @email AND device_id <> @id";
+            others.Parameters.AddWithValue("@email", email);
+            others.Parameters.AddWithValue("@id", deviceId.ToString());
+            if (Convert.ToInt32(others.ExecuteScalar()) > 0) return;
+        }
+
+        object role = DBNull.Value;
+        using (var command = connection.CreateCommand())
+        {
+            command.CommandText = "SELECT role FROM device_policy WHERE device_id = @id";
+            command.Parameters.AddWithValue("@id", deviceId.ToString());
+            if (command.ExecuteScalar() is { } stored and not DBNull) role = Convert.ToInt32(stored);
+        }
+
+        Execute(connection,
+            "INSERT INTO removed_members (display_name, email, role, removed_at_utc) VALUES (@name, @email, @role, @now)",
+            ("@name", name), ("@email", (object?)email ?? DBNull.Value), ("@role", role), ("@now", Format(DateTimeOffset.UtcNow)));
+    }
+
+    public IReadOnlyList<RemovedMemberRecord> ListRemovedMembers()
+    {
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT id, display_name, email, role, removed_at_utc FROM removed_members ORDER BY removed_at_utc DESC LIMIT 100";
+        using var reader = command.ExecuteReader();
+        var result = new List<RemovedMemberRecord>();
+        while (reader.Read())
+            result.Add(new RemovedMemberRecord(reader.GetInt64(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2),
+                reader.IsDBNull(3) ? null : reader.GetInt32(3),
+                DateTimeOffset.Parse(reader.GetString(4), System.Globalization.CultureInfo.InvariantCulture)));
+        return result;
+    }
+
+    public bool ForgetRemovedMember(long id)
+    {
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM removed_members WHERE id = @id";
+        command.Parameters.AddWithValue("@id", id);
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    /// <summary>
+    /// Resets an account's password-protected backups (2026-11-23, Verze B): the identity backup and the chat-history backup
+    /// that devices of <paramref name="email"/> uploaded. After that nobody — not even a device that knows the old password — can
+    /// restore from them, so a further device must go through the admin's approval and the person sets a NEW password.
+    /// Returns how many backups were removed.
+    /// </summary>
+    public int ResetAccountBackups(string email)
+    {
+        var normalized = email.Trim().ToLowerInvariant();
+        using var connection = OpenConnection();
+        var removed = 0;
+        foreach (var sql in new[]
+        {
+            "DELETE FROM identity_backups WHERE owner_email = @email",
+            "DELETE FROM chat_history_backups WHERE owner_email = @email",
+        })
+        {
+            using var command = connection.CreateCommand();
+            command.CommandText = sql;
+            command.Parameters.AddWithValue("@email", normalized);
+            removed += command.ExecuteNonQuery();
+        }
+        return removed;
+    }
+
+    // ---- Admin announcements (2026-11-28) ----
+
+    public AnnouncementRecord CreateAnnouncement(string title, string body, int level, TimeSpan? validFor)
+    {
+        var now = DateTimeOffset.UtcNow;
+        var record = new AnnouncementRecord(Guid.NewGuid(), title, body, level, now, validFor is { } v ? now.Add(v) : null);
+        using var connection = OpenConnection();
+        Execute(connection,
+            "INSERT INTO system_messages (id, title, body, level, created_at_utc, expires_at_utc) VALUES (@id, @title, @body, @level, @created, @expires)",
+            ("@id", record.Id.ToString()), ("@title", title), ("@body", body), ("@level", level), ("@created", Format(now)),
+            ("@expires", record.ExpiresAtUtc is { } e ? Format(e) : (object)DBNull.Value));
+        return record;
+    }
+
+    /// <summary>What a device still has to acknowledge: not expired, not yet acknowledged by THIS device, oldest first.</summary>
+    public IReadOnlyList<AnnouncementRecord> ListPendingAnnouncements(Guid deviceId)
+    {
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT m.id, m.title, m.body, m.level, m.created_at_utc, m.expires_at_utc
+            FROM system_messages m
+            WHERE (m.expires_at_utc IS NULL OR m.expires_at_utc > @now)
+              AND NOT EXISTS (SELECT 1 FROM system_message_acks a WHERE a.message_id = m.id AND a.device_id = @device)
+            ORDER BY m.created_at_utc ASC
+            LIMIT 20
+            """;
+        command.Parameters.AddWithValue("@now", Format(DateTimeOffset.UtcNow));
+        command.Parameters.AddWithValue("@device", deviceId.ToString());
+        using var reader = command.ExecuteReader();
+        var result = new List<AnnouncementRecord>();
+        while (reader.Read())
+            result.Add(ReadAnnouncement(reader));
+        return result;
+    }
+
+    /// <summary>Everything still valid (not expired, not withdrawn) with whether THIS device already acknowledged it — the history the Chaty screen lists. Newest first.</summary>
+    public IReadOnlyList<(AnnouncementRecord Announcement, bool Acknowledged)> ListAnnouncementHistory(Guid deviceId)
+    {
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT m.id, m.title, m.body, m.level, m.created_at_utc, m.expires_at_utc,
+                   EXISTS (SELECT 1 FROM system_message_acks a WHERE a.message_id = m.id AND a.device_id = @device)
+            FROM system_messages m
+            WHERE (m.expires_at_utc IS NULL OR m.expires_at_utc > @now)
+            ORDER BY m.created_at_utc DESC
+            LIMIT 50
+            """;
+        command.Parameters.AddWithValue("@now", Format(DateTimeOffset.UtcNow));
+        command.Parameters.AddWithValue("@device", deviceId.ToString());
+        using var reader = command.ExecuteReader();
+        var result = new List<(AnnouncementRecord, bool)>();
+        while (reader.Read())
+            result.Add((ReadAnnouncement(reader), reader.GetInt32(6) != 0));
+        return result;
+    }
+
+    public bool AcknowledgeAnnouncement(Guid id, Guid deviceId)
+    {
+        using var connection = OpenConnection();
+        using var exists = connection.CreateCommand();
+        exists.CommandText = "SELECT 1 FROM system_messages WHERE id = @id";
+        exists.Parameters.AddWithValue("@id", id.ToString());
+        if (exists.ExecuteScalar() is null) return false;
+        Execute(connection,
+            "INSERT OR IGNORE INTO system_message_acks (message_id, device_id, acked_at_utc) VALUES (@id, @device, @now)",
+            ("@id", id.ToString()), ("@device", deviceId.ToString()), ("@now", Format(DateTimeOffset.UtcNow)));
+        return true;
+    }
+
+    public IReadOnlyList<AdminAnnouncementRecord> ListAnnouncementsForAdmin()
+    {
+        using var connection = OpenConnection();
+        int deviceCount;
+        using (var count = connection.CreateCommand())
+        {
+            count.CommandText = "SELECT COUNT(*) FROM devices";
+            deviceCount = Convert.ToInt32(count.ExecuteScalar());
+        }
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT m.id, m.title, m.body, m.level, m.created_at_utc, m.expires_at_utc,
+                   (SELECT COUNT(*) FROM system_message_acks a WHERE a.message_id = m.id AND a.device_id IN (SELECT id FROM devices))
+            FROM system_messages m
+            ORDER BY m.created_at_utc DESC
+            LIMIT 50
+            """;
+        using var reader = command.ExecuteReader();
+        var result = new List<AdminAnnouncementRecord>();
+        while (reader.Read())
+        {
+            var a = ReadAnnouncement(reader);
+            result.Add(new AdminAnnouncementRecord(a.Id, a.Title, a.Body, a.Level, a.CreatedAtUtc, a.ExpiresAtUtc, reader.GetInt32(6), deviceCount));
+        }
+        return result;
+    }
+
+    public bool DeleteAnnouncement(Guid id)
+    {
+        using var connection = OpenConnection();
+        Execute(connection, "DELETE FROM system_message_acks WHERE message_id = @id", ("@id", id.ToString()));
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM system_messages WHERE id = @id";
+        command.Parameters.AddWithValue("@id", id.ToString());
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    /// <summary>Every registered device — the push after a new announcement goes to all of them.</summary>
+    public IReadOnlyList<Guid> ListAllDeviceIds()
+    {
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT id FROM devices";
+        using var reader = command.ExecuteReader();
+        var result = new List<Guid>();
+        while (reader.Read())
+            if (Guid.TryParse(reader.GetString(0), out var id)) result.Add(id);
+        return result;
+    }
+
+    // ---- Oznámení archive (2026-11-29): tabs/folders tree + notices ----
+
+    /// <summary>Tabs → folders → sub-folders: a section may sit at most this deep (1 = a tab).</summary>
+    public const int MaxNoticeSectionDepth = 3;
+
+    public IReadOnlyList<NoticeSectionRecord> ListNoticeSections()
+    {
+        using var connection = OpenConnection();
+        return ReadNoticeSections(connection);
+    }
+
+    private static List<NoticeSectionRecord> ReadNoticeSections(SqliteConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT id, parent_id, name, sort_order FROM notice_sections ORDER BY sort_order, name";
+        using var reader = command.ExecuteReader();
+        var result = new List<NoticeSectionRecord>();
+        while (reader.Read())
+            result.Add(new NoticeSectionRecord(Guid.Parse(reader.GetString(0)),
+                reader.IsDBNull(1) ? null : Guid.Parse(reader.GetString(1)), reader.GetString(2), reader.GetInt32(3)));
+        return result;
+    }
+
+    /// <summary>1 for a tab, 2 for a folder in it, … — 0 when the section does not exist (or the chain is broken).</summary>
+    private static int NoticeSectionDepth(IReadOnlyList<NoticeSectionRecord> all, Guid id)
+    {
+        var depth = 0;
+        Guid? current = id;
+        while (current is { } c && depth <= MaxNoticeSectionDepth + 1)
+        {
+            var section = all.FirstOrDefault(s => s.Id == c);
+            if (section is null) return 0;
+            depth++;
+            current = section.ParentId;
+        }
+        return depth;
+    }
+
+    /// <summary>How many levels the subtree under (and including) <paramref name="id"/> spans.</summary>
+    private static int NoticeSubtreeHeight(IReadOnlyList<NoticeSectionRecord> all, Guid id)
+    {
+        var children = all.Where(s => s.ParentId == id).Select(s => s.Id).ToList();
+        return 1 + (children.Count == 0 ? 0 : children.Max(c => NoticeSubtreeHeight(all, c)));
+    }
+
+    /// <summary>Creates a tab (<paramref name="parentId"/> null) or a folder; null when the parent does not exist or the tree would get deeper than <see cref="MaxNoticeSectionDepth"/>.</summary>
+    public NoticeSectionRecord? CreateNoticeSection(Guid? parentId, string name)
+    {
+        using var connection = OpenConnection();
+        var all = ReadNoticeSections(connection);
+        if (parentId is { } p)
+        {
+            var parentDepth = NoticeSectionDepth(all, p);
+            if (parentDepth == 0 || parentDepth >= MaxNoticeSectionDepth) return null;
+        }
+        var order = all.Where(s => s.ParentId == parentId).Select(s => s.SortOrder).DefaultIfEmpty(-1).Max() + 1;
+        var record = new NoticeSectionRecord(Guid.NewGuid(), parentId, name, order);
+        Execute(connection,
+            "INSERT INTO notice_sections (id, parent_id, name, sort_order, created_at_utc) VALUES (@id, @parent, @name, @order, @now)",
+            ("@id", record.Id.ToString()), ("@parent", parentId is { } pid ? pid.ToString() : (object)DBNull.Value), ("@name", name), ("@order", order), ("@now", Format(DateTimeOffset.UtcNow)));
+        return record;
+    }
+
+    public bool RenameNoticeSection(Guid id, string name)
+    {
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE notice_sections SET name = @name WHERE id = @id";
+        command.Parameters.AddWithValue("@name", name);
+        command.Parameters.AddWithValue("@id", id.ToString());
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    /// <summary>Moves a section (with everything under it) to another parent, at the end of its siblings. False when it or the target does not exist, the target lies inside the section itself, or the tree would get too deep.</summary>
+    public bool MoveNoticeSection(Guid id, Guid? newParentId)
+    {
+        using var connection = OpenConnection();
+        var all = ReadNoticeSections(connection);
+        if (all.All(s => s.Id != id)) return false;
+        if (newParentId is { } target)
+        {
+            // The target must exist and must not be the section itself or anything below it.
+            Guid? walk = target;
+            var guard = 0;
+            while (walk is { } w && guard++ < 16)
+            {
+                if (w == id) return false;
+                walk = all.FirstOrDefault(s => s.Id == w)?.ParentId;
+            }
+            var targetDepth = NoticeSectionDepth(all, target);
+            if (targetDepth == 0 || targetDepth + NoticeSubtreeHeight(all, id) > MaxNoticeSectionDepth) return false;
+        }
+        else if (NoticeSubtreeHeight(all, id) > MaxNoticeSectionDepth)
+        {
+            return false;
+        }
+        var order = all.Where(s => s.ParentId == newParentId && s.Id != id).Select(s => s.SortOrder).DefaultIfEmpty(-1).Max() + 1;
+        Execute(connection, "UPDATE notice_sections SET parent_id = @parent, sort_order = @order WHERE id = @id",
+            ("@parent", newParentId is { } np ? np.ToString() : (object)DBNull.Value), ("@order", order), ("@id", id.ToString()));
+        return true;
+    }
+
+    /// <summary>Swaps a section with its previous (<paramref name="up"/>) or next sibling; the siblings' order numbers are rewritten 0..n-1.</summary>
+    public bool ReorderNoticeSection(Guid id, bool up)
+    {
+        using var connection = OpenConnection();
+        var all = ReadNoticeSections(connection);
+        var me = all.FirstOrDefault(s => s.Id == id);
+        if (me is null) return false;
+        var siblings = all.Where(s => s.ParentId == me.ParentId).ToList(); // already sorted by sort_order, name
+        var index = siblings.FindIndex(s => s.Id == id);
+        var swapWith = up ? index - 1 : index + 1;
+        if (swapWith < 0 || swapWith >= siblings.Count) return true; // already at the edge
+        (siblings[index], siblings[swapWith]) = (siblings[swapWith], siblings[index]);
+        for (var i = 0; i < siblings.Count; i++)
+            Execute(connection, "UPDATE notice_sections SET sort_order = @order WHERE id = @id", ("@order", i), ("@id", siblings[i].Id.ToString()));
+        return true;
+    }
+
+    /// <summary>Deletes a section; its folders and notices move up to ITS parent (a tab's contents become "Nezařazené"), nothing is lost.</summary>
+    public bool DeleteNoticeSection(Guid id)
+    {
+        using var connection = OpenConnection();
+        var all = ReadNoticeSections(connection);
+        var me = all.FirstOrDefault(s => s.Id == id);
+        if (me is null) return false;
+        var parent = me.ParentId is { } p ? (object)p.ToString() : DBNull.Value;
+        Execute(connection, "UPDATE notice_sections SET parent_id = @parent WHERE parent_id = @id", ("@parent", parent), ("@id", id.ToString()));
+        Execute(connection, "UPDATE notices SET section_id = @parent WHERE section_id = @id", ("@parent", parent), ("@id", id.ToString()));
+        Execute(connection, "DELETE FROM notice_sections WHERE id = @id", ("@id", id.ToString()));
+        return true;
+    }
+
+    public bool NoticeSectionExists(Guid id) => NoticeSectionDepth(ListNoticeSections(), id) > 0;
+
+    /// <summary>Newest first, expired ones included (they stay findable). The author's name is resolved against the current directory.</summary>
+    public IReadOnlyList<NoticeRecord> ListNotices(int limit)
+    {
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT n.id, n.section_id, n.content_blob, n.important, n.created_at_utc, n.updated_at_utc, n.expires_at_utc, n.author_device_id,
+                   COALESCE(e.display_name, d.display_name, 'Neznámý') AS author_name
+            FROM notices n
+            LEFT JOIN directory_entries e ON e.device_id = n.author_device_id
+            LEFT JOIN devices           d ON d.id        = n.author_device_id
+            ORDER BY n.created_at_utc DESC
+            LIMIT @limit
+            """;
+        command.Parameters.AddWithValue("@limit", limit);
+        using var reader = command.ExecuteReader();
+        var result = new List<NoticeRecord>();
+        while (reader.Read())
+            result.Add(new NoticeRecord(Guid.Parse(reader.GetString(0)),
+                reader.IsDBNull(1) ? null : Guid.Parse(reader.GetString(1)),
+                reader.GetString(2), reader.GetInt32(3) != 0,
+                DateTimeOffset.Parse(reader.GetString(4), CultureInfo.InvariantCulture),
+                DateTimeOffset.Parse(reader.GetString(5), CultureInfo.InvariantCulture),
+                reader.IsDBNull(6) ? null : DateTimeOffset.Parse(reader.GetString(6), CultureInfo.InvariantCulture),
+                Guid.Parse(reader.GetString(7)), reader.GetString(8)));
+        return result;
+    }
+
+    public Guid CreateNotice(Guid? sectionId, string contentBlob, bool important, DateTimeOffset? expiresAtUtc, Guid authorDeviceId)
+    {
+        var id = Guid.NewGuid();
+        var now = Format(DateTimeOffset.UtcNow);
+        using var connection = OpenConnection();
+        Execute(connection,
+            "INSERT INTO notices (id, section_id, content_blob, important, created_at_utc, updated_at_utc, expires_at_utc, author_device_id) VALUES (@id, @section, @blob, @important, @now, @now, @expires, @author)",
+            ("@id", id.ToString()), ("@section", sectionId is { } s ? s.ToString() : (object)DBNull.Value), ("@blob", contentBlob), ("@important", important ? 1 : 0),
+            ("@now", now), ("@expires", expiresAtUtc is { } e ? Format(e) : (object)DBNull.Value), ("@author", authorDeviceId.ToString()));
+        return id;
+    }
+
+    /// <summary>Rewrites a notice (text, folder, important flag, validity); the id, author and creation time stay.</summary>
+    public bool UpdateNotice(Guid id, Guid? sectionId, string contentBlob, bool important, DateTimeOffset? expiresAtUtc)
+    {
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE notices SET section_id = @section, content_blob = @blob, important = @important, expires_at_utc = @expires, updated_at_utc = @now WHERE id = @id";
+        command.Parameters.AddWithValue("@section", sectionId is { } s ? s.ToString() : (object)DBNull.Value);
+        command.Parameters.AddWithValue("@blob", contentBlob);
+        command.Parameters.AddWithValue("@important", important ? 1 : 0);
+        command.Parameters.AddWithValue("@expires", expiresAtUtc is { } e ? Format(e) : (object)DBNull.Value);
+        command.Parameters.AddWithValue("@now", Format(DateTimeOffset.UtcNow));
+        command.Parameters.AddWithValue("@id", id.ToString());
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    public bool DeleteNotice(Guid id)
+    {
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM notices WHERE id = @id";
+        command.Parameters.AddWithValue("@id", id.ToString());
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    private static AnnouncementRecord ReadAnnouncement(SqliteDataReader reader) =>
+        new(Guid.Parse(reader.GetString(0)), reader.GetString(1), reader.GetString(2), reader.GetInt32(3),
+            DateTimeOffset.Parse(reader.GetString(4), CultureInfo.InvariantCulture),
+            reader.IsDBNull(5) ? null : DateTimeOffset.Parse(reader.GetString(5), CultureInfo.InvariantCulture));
 
     /// <summary>Writes the device's own app/diagnostic logs to <c>archive/deregistered/{id}-{time}.json</c> (nothing when it has none).</summary>
     private void ArchiveDeviceLogs(SqliteConnection connection, Guid deviceId)
@@ -2406,6 +3080,30 @@ public sealed class RelayDatabase
 
     private static string NormalizeMemberName(string name) => name.Trim().ToLowerInvariant();
 
+    /// <summary>
+    /// Whether <paramref name="email"/> already belongs to at least one APPROVED device — same two
+    /// e-mail sources <see cref="GetSiblingDevices"/> already trusts (a device's own self-reported
+    /// <c>device_emails</c> row, or the e-mail an already-Approved <c>activation_requests</c> row was
+    /// created with). Used by <c>POST /activation/request</c> to auto-approve a NEW device for an
+    /// already-known person (2026-11-21, user's own explicit choice: matching e-mail alone is enough,
+    /// no backup-passphrase proof required) while a genuinely new e-mail still waits for an admin, per
+    /// the 2026-11-18 tightening's own remarks.
+    /// </summary>
+    public bool HasApprovedDeviceForEmail(string email)
+    {
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT 1 FROM activation_requests WHERE status = 'Approved' AND lower(trim(email)) = @email
+            UNION
+            SELECT 1 FROM device_emails WHERE lower(trim(email)) = @email
+            LIMIT 1
+            """;
+        command.Parameters.AddWithValue("@email", email.Trim().ToLowerInvariant());
+        using var reader = command.ExecuteReader();
+        return reader.Read();
+    }
+
     /// <summary>Returns false if the request doesn't exist or was already decided — same "someone/something else got there first" reasoning as <see cref="ApproveActivationRequest"/>.</summary>
     public bool RejectActivationRequest(Guid id)
     {
@@ -3122,15 +3820,34 @@ public sealed class RelayDatabase
     }
 
     /// <summary>Upsert — a re-backup with the same email+passphrase (e.g. after rotating identity on purpose) simply overwrites the previous one.</summary>
-    public void UpsertIdentityBackup(string lookupKey, string envelopeJson)
+    public void UpsertIdentityBackup(string lookupKey, string envelopeJson, string? ownerEmail = null)
     {
         using var connection = OpenConnection();
+        var owner = string.IsNullOrWhiteSpace(ownerEmail) ? null : ownerEmail.Trim().ToLowerInvariant();
         Execute(connection,
             """
-            INSERT INTO identity_backups (lookup_key, envelope_json, updated_at_utc) VALUES (@key, @envelope, @now)
-            ON CONFLICT(lookup_key) DO UPDATE SET envelope_json = @envelope, updated_at_utc = @now
+            INSERT INTO identity_backups (lookup_key, envelope_json, updated_at_utc, owner_email) VALUES (@key, @envelope, @now, @owner)
+            ON CONFLICT(lookup_key) DO UPDATE SET envelope_json = @envelope, updated_at_utc = @now,
+                owner_email = COALESCE(@owner, owner_email)
             """,
-            ("@key", lookupKey), ("@envelope", envelopeJson), ("@now", Format(DateTimeOffset.UtcNow)));
+            ("@key", lookupKey), ("@envelope", envelopeJson), ("@now", Format(DateTimeOffset.UtcNow)), ("@owner", (object?)owner ?? DBNull.Value));
+    }
+
+    /// <summary>
+    /// True when <paramref name="lookupKey"/> (SHA-256 of e-mail+password, computed by the app — the same value the backup
+    /// is stored under) belongs to a backup that an authenticated device of <paramref name="email"/> uploaded. Presenting
+    /// it proves knowledge of that account's password, which is what lets a further device of a KNOWN e-mail be approved
+    /// without an admin. A backup uploaded without device auth has no owner and never counts.
+    /// </summary>
+    public bool IsIdentityBackupOwnedBy(string lookupKey, string email)
+    {
+        if (string.IsNullOrWhiteSpace(lookupKey) || string.IsNullOrWhiteSpace(email)) return false;
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT 1 FROM identity_backups WHERE lookup_key = @key AND owner_email = @email";
+        command.Parameters.AddWithValue("@key", lookupKey.Trim());
+        command.Parameters.AddWithValue("@email", email.Trim().ToLowerInvariant());
+        return command.ExecuteScalar() is not null;
     }
 
     /// <summary>Admin-only rename (2026-09-30) — only display_name + updated_at_utc change, everything else about the row (phone, note, sort_order) is untouched. A no-op if the id doesn't exist, same "silently do nothing on a stale id" convention as the other admin write endpoints here.</summary>
@@ -3139,6 +3856,44 @@ public sealed class RelayDatabase
         using var connection = OpenConnection();
         Execute(connection, "UPDATE shared_contacts SET display_name = @name, updated_at_utc = @now WHERE id = @id",
             ("@name", displayName), ("@now", Format(DateTimeOffset.UtcNow)), ("@id", id.ToString()));
+    }
+
+    /// <summary>
+    /// Stores the sealed chat-history blob for <paramref name="lookupId"/>, moving the one it replaces to <c>previous_blob</c>.
+    /// Returns false (nothing written) when that id already belongs to a different e-mail.
+    /// </summary>
+    public bool UpsertChatHistoryBackup(string lookupId, string ownerEmail, byte[] blob)
+    {
+        using var connection = OpenConnection();
+        var owner = ownerEmail.Trim().ToLowerInvariant();
+        using (var check = connection.CreateCommand())
+        {
+            check.CommandText = "SELECT owner_email FROM chat_history_backups WHERE lookup_id = @id";
+            check.Parameters.AddWithValue("@id", lookupId);
+            if (check.ExecuteScalar() is string existingOwner && !string.Equals(existingOwner, owner, StringComparison.Ordinal))
+                return false;
+        }
+
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT INTO chat_history_backups (lookup_id, owner_email, blob, updated_at_utc) VALUES (@id, @owner, @blob, @now)
+            ON CONFLICT(lookup_id) DO UPDATE SET previous_blob = blob, blob = @blob, updated_at_utc = @now
+            """;
+        command.Parameters.AddWithValue("@id", lookupId);
+        command.Parameters.AddWithValue("@owner", owner);
+        command.Parameters.AddWithValue("@blob", blob);
+        command.Parameters.AddWithValue("@now", Format(DateTimeOffset.UtcNow));
+        command.ExecuteNonQuery();
+        return true;
+    }
+
+    public byte[]? GetChatHistoryBackup(string lookupId)
+    {
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT blob FROM chat_history_backups WHERE lookup_id = @id";
+        command.Parameters.AddWithValue("@id", lookupId);
+        return command.ExecuteScalar() as byte[];
     }
 
     public string? GetIdentityBackup(string lookupKey)
@@ -3318,6 +4073,332 @@ public sealed class RelayDatabase
                 ("@id", Guid.NewGuid().ToString()), ("@text", options[i]), ("@order", i));
         }
         transaction.Commit();
+    }
+
+    // --- Unencrypted chat (2026-11-21) — see the plain_chats tables' own schema remarks.
+
+    /// <summary>A device plus every other device of the same person (<see cref="GetSiblingDevices"/>) — the unit a plain chat is shared with.</summary>
+    public IReadOnlySet<Guid> GetPersonDevices(Guid deviceId)
+    {
+        var set = new HashSet<Guid> { deviceId };
+        foreach (var sibling in GetSiblingDevices(deviceId)) set.Add(sibling);
+        return set;
+    }
+
+    public Guid CreatePlainChat(Guid createdByDeviceId, string? title, bool isGroup, IEnumerable<Guid> memberDeviceIds)
+    {
+        var id = Guid.NewGuid();
+        var now = Format(DateTimeOffset.UtcNow);
+        using var connection = OpenConnection();
+        using var transaction = connection.BeginTransaction();
+        Execute(connection, transaction,
+            "INSERT INTO plain_chats (id, title, is_group, created_by_device_id, created_at_utc) VALUES (@id, @title, @group, @by, @now)",
+            ("@id", id.ToString()), ("@title", (object?)title ?? DBNull.Value), ("@group", isGroup ? 1 : 0), ("@by", createdByDeviceId.ToString()), ("@now", now));
+        foreach (var member in memberDeviceIds.Distinct())
+            Execute(connection, transaction,
+                "INSERT OR IGNORE INTO plain_chat_members (chat_id, member_device_id, added_at_utc) VALUES (@chat, @member, @now)",
+                ("@chat", id.ToString()), ("@member", member.ToString()), ("@now", now));
+        transaction.Commit();
+        return id;
+    }
+
+    private static PlainChatRecord ReadPlainChat(SqliteDataReader reader, IReadOnlyList<Guid> members) => new(
+        Guid.Parse((string)reader["id"]),
+        reader["title"] is DBNull ? null : (string)reader["title"],
+        Convert.ToInt32(reader["is_group"]) != 0,
+        DateTimeOffset.Parse((string)reader["created_at_utc"], CultureInfo.InvariantCulture),
+        members,
+        Guid.Parse((string)reader["created_by_device_id"]));
+
+    /// <summary>Sets (or, with null, clears) a group's title; a cleared title falls back to the member names.</summary>
+    public void RenamePlainChat(Guid chatId, string? title)
+    {
+        using var connection = OpenConnection();
+        Execute(connection, "UPDATE plain_chats SET title = @title WHERE id = @id",
+            ("@title", (object?)title ?? DBNull.Value), ("@id", chatId.ToString()));
+    }
+
+    public void AddPlainChatMember(Guid chatId, Guid memberDeviceId)
+    {
+        using var connection = OpenConnection();
+        Execute(connection,
+            "INSERT OR IGNORE INTO plain_chat_members (chat_id, member_device_id, added_at_utc) VALUES (@chat, @member, @now)",
+            ("@chat", chatId.ToString()), ("@member", memberDeviceId.ToString()), ("@now", Format(DateTimeOffset.UtcNow)));
+    }
+
+    /// <summary>Removes the given member devices; a chat nobody belongs to any more is deleted with its messages. Returns how many members remain.</summary>
+    public int RemovePlainChatMembers(Guid chatId, IEnumerable<Guid> memberDeviceIds)
+    {
+        using var connection = OpenConnection();
+        using var transaction = connection.BeginTransaction();
+        foreach (var member in memberDeviceIds)
+            Execute(connection, transaction,
+                "DELETE FROM plain_chat_members WHERE chat_id = @chat AND member_device_id = @member",
+                ("@chat", chatId.ToString()), ("@member", member.ToString()));
+
+        using var count = connection.CreateCommand();
+        count.Transaction = transaction;
+        count.CommandText = "SELECT COUNT(*) FROM plain_chat_members WHERE chat_id = @chat";
+        count.Parameters.AddWithValue("@chat", chatId.ToString());
+        var remaining = Convert.ToInt32(count.ExecuteScalar());
+        var orphanedFiles = new List<Guid>();
+        if (remaining == 0)
+        {
+            using (var files = connection.CreateCommand())
+            {
+                files.Transaction = transaction;
+                files.CommandText = "SELECT attachment_id FROM plain_messages WHERE chat_id = @chat AND attachment_id IS NOT NULL";
+                files.Parameters.AddWithValue("@chat", chatId.ToString());
+                using var reader = files.ExecuteReader();
+                while (reader.Read())
+                    if (Guid.TryParse(reader.GetString(0), out var fileId)) orphanedFiles.Add(fileId);
+            }
+            Execute(connection, transaction, "DELETE FROM plain_messages WHERE chat_id = @chat", ("@chat", chatId.ToString()));
+            Execute(connection, transaction, "DELETE FROM plain_chats WHERE id = @chat", ("@chat", chatId.ToString()));
+        }
+        transaction.Commit();
+        foreach (var fileId in orphanedFiles)
+            TryDeleteFile(GetPlainAttachmentPath(fileId));
+        return remaining;
+    }
+
+    private static List<Guid> LoadPlainChatMembers(SqliteConnection connection, Guid chatId)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT member_device_id FROM plain_chat_members WHERE chat_id = @chat";
+        command.Parameters.AddWithValue("@chat", chatId.ToString());
+        var members = new List<Guid>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            if (Guid.TryParse(reader.GetString(0), out var member)) members.Add(member);
+        return members;
+    }
+
+    public PlainChatRecord? GetPlainChat(Guid chatId)
+    {
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT id, title, is_group, created_at_utc, created_by_device_id FROM plain_chats WHERE id = @id";
+        command.Parameters.AddWithValue("@id", chatId.ToString());
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) return null;
+        var members = LoadPlainChatMembers(connection, chatId);
+        return ReadPlainChat(reader, members);
+    }
+
+    /// <summary>Every chat any of <paramref name="devices"/> (one person's devices) is a member of.</summary>
+    public IReadOnlyList<PlainChatRecord> GetPlainChatsForDevices(IReadOnlySet<Guid> devices)
+    {
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        var names = devices.Select((_, i) => $"@d{i}").ToList();
+        command.CommandText = $"""
+            SELECT DISTINCT c.id, c.title, c.is_group, c.created_at_utc, c.created_by_device_id FROM plain_chats c
+            JOIN plain_chat_members m ON m.chat_id = c.id
+            WHERE m.member_device_id IN ({string.Join(",", names)})
+            """;
+        var i = 0;
+        foreach (var device in devices) command.Parameters.AddWithValue(names[i++], device.ToString());
+
+        var headers = new List<(Guid Id, string? Title, bool IsGroup, DateTimeOffset Created, Guid CreatedBy)>();
+        using (var reader = command.ExecuteReader())
+            while (reader.Read())
+                headers.Add((Guid.Parse((string)reader["id"]), reader["title"] is DBNull ? null : (string)reader["title"],
+                    Convert.ToInt32(reader["is_group"]) != 0, DateTimeOffset.Parse((string)reader["created_at_utc"], CultureInfo.InvariantCulture),
+                    Guid.Parse((string)reader["created_by_device_id"])));
+
+        return headers.Select(h => new PlainChatRecord(h.Id, h.Title, h.IsGroup, h.Created, LoadPlainChatMembers(connection, h.Id), h.CreatedBy)).ToList();
+    }
+
+    private const string PlainMessageColumns = "seq, id, chat_id, sender_device_id, body, created_at_utc, attachment_id, attachment_name, attachment_size";
+
+    public PlainMessageRecord AppendPlainMessage(Guid chatId, Guid senderDeviceId, string body, Guid? clientId,
+        Guid? attachmentId = null, string? attachmentName = null, long? attachmentSize = null)
+    {
+        using var connection = OpenConnection();
+        if (clientId is { } existingId)
+        {
+            // Idempotent retry: the same client-generated id never posts twice.
+            using var find = connection.CreateCommand();
+            find.CommandText = $"SELECT {PlainMessageColumns} FROM plain_messages WHERE id = @id";
+            find.Parameters.AddWithValue("@id", existingId.ToString());
+            using var found = find.ExecuteReader();
+            if (found.Read()) return ReadPlainMessage(found);
+        }
+
+        var id = clientId ?? Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        using var insert = connection.CreateCommand();
+        insert.CommandText = """
+            INSERT INTO plain_messages (id, chat_id, sender_device_id, body, created_at_utc, attachment_id, attachment_name, attachment_size)
+            VALUES (@id, @chat, @sender, @body, @now, @attId, @attName, @attSize);
+            SELECT last_insert_rowid();
+            """;
+        insert.Parameters.AddWithValue("@id", id.ToString());
+        insert.Parameters.AddWithValue("@chat", chatId.ToString());
+        insert.Parameters.AddWithValue("@sender", senderDeviceId.ToString());
+        insert.Parameters.AddWithValue("@body", body);
+        insert.Parameters.AddWithValue("@now", Format(now));
+        insert.Parameters.AddWithValue("@attId", attachmentId is { } a ? a.ToString() : DBNull.Value);
+        insert.Parameters.AddWithValue("@attName", (object?)attachmentName ?? DBNull.Value);
+        insert.Parameters.AddWithValue("@attSize", attachmentSize is { } size ? size : DBNull.Value);
+        var seq = Convert.ToInt64(insert.ExecuteScalar());
+        return new PlainMessageRecord(seq, id, chatId, senderDeviceId, body, now, attachmentId, attachmentName, attachmentSize);
+    }
+
+    private static PlainMessageRecord ReadPlainMessage(SqliteDataReader reader) => new(
+        Convert.ToInt64(reader["seq"]),
+        Guid.Parse((string)reader["id"]),
+        Guid.Parse((string)reader["chat_id"]),
+        Guid.Parse((string)reader["sender_device_id"]),
+        (string)reader["body"],
+        DateTimeOffset.Parse((string)reader["created_at_utc"], CultureInfo.InvariantCulture),
+        reader["attachment_id"] is string attachmentId ? Guid.Parse(attachmentId) : null,
+        reader["attachment_name"] as string,
+        reader["attachment_size"] is DBNull ? null : Convert.ToInt64(reader["attachment_size"]));
+
+    /// <summary>The message that carries <paramref name="attachmentId"/> inside <paramref name="chatId"/> (null when the attachment is not part of that chat) — the access check for a download.</summary>
+    public PlainMessageRecord? FindPlainAttachmentMessage(Guid chatId, Guid attachmentId)
+    {
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT {PlainMessageColumns} FROM plain_messages WHERE chat_id = @chat AND attachment_id = @att";
+        command.Parameters.AddWithValue("@chat", chatId.ToString());
+        command.Parameters.AddWithValue("@att", attachmentId.ToString());
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadPlainMessage(reader) : null;
+    }
+
+    /// <summary>With <paramref name="afterSeq"/> &lt;= 0: the newest <paramref name="limit"/> messages (oldest first); otherwise everything after that cursor, oldest first.</summary>
+    public IReadOnlyList<PlainMessageRecord> GetPlainMessages(Guid chatId, long afterSeq, int limit)
+    {
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = afterSeq <= 0
+            ? $"SELECT * FROM (SELECT {PlainMessageColumns} FROM plain_messages WHERE chat_id = @chat ORDER BY seq DESC LIMIT @limit) ORDER BY seq"
+            : $"SELECT {PlainMessageColumns} FROM plain_messages WHERE chat_id = @chat AND seq > @after ORDER BY seq LIMIT @limit";
+        command.Parameters.AddWithValue("@chat", chatId.ToString());
+        command.Parameters.AddWithValue("@after", afterSeq);
+        command.Parameters.AddWithValue("@limit", limit);
+
+        var results = new List<PlainMessageRecord>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read()) results.Add(ReadPlainMessage(reader));
+        return results;
+    }
+
+    /// <summary>
+    /// What a deleted plain-chat message reads as (2026-11-22). The row stays (so the seq cursor and the "last message" preview
+    /// keep working, and an app that predates deleting simply shows this text); only the body is replaced. New apps recognise the
+    /// exact text and draw it as a deleted message.
+    /// </summary>
+    public const string DeletedPlainMessageBody = "🚫 Zpráva byla smazána";
+
+    /// <summary>Replaces the body of message <paramref name="seq"/> when it was sent from one of <paramref name="senderDevices"/> (the caller's own devices); false when there is no such message of theirs in this chat.</summary>
+    public bool DeletePlainMessage(Guid chatId, long seq, IReadOnlyCollection<Guid> senderDevices)
+    {
+        if (senderDevices.Count == 0) return false;
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        var names = senderDevices.Select((_, i) => $"@d{i}").ToList();
+        var inList = string.Join(",", names);
+
+        // An attached file goes with its message (looked up first: the update below clears the reference).
+        Guid? attachmentId = null;
+        using (var find = connection.CreateCommand())
+        {
+            find.CommandText = $"SELECT attachment_id FROM plain_messages WHERE chat_id = @chat AND seq = @seq AND sender_device_id IN ({inList})";
+            find.Parameters.AddWithValue("@chat", chatId.ToString());
+            find.Parameters.AddWithValue("@seq", seq);
+            var findIndex = 0;
+            foreach (var device in senderDevices)
+                find.Parameters.AddWithValue(names[findIndex++], device.ToString());
+            if (find.ExecuteScalar() is string stored && Guid.TryParse(stored, out var parsed))
+                attachmentId = parsed;
+        }
+
+        command.CommandText = $"UPDATE plain_messages SET body = @tomb, attachment_id = NULL, attachment_name = NULL, attachment_size = NULL WHERE chat_id = @chat AND seq = @seq AND sender_device_id IN ({inList})";
+        command.Parameters.AddWithValue("@tomb", DeletedPlainMessageBody);
+        command.Parameters.AddWithValue("@chat", chatId.ToString());
+        command.Parameters.AddWithValue("@seq", seq);
+        var index = 0;
+        foreach (var device in senderDevices)
+            command.Parameters.AddWithValue(names[index++], device.ToString());
+        var deleted = command.ExecuteNonQuery() > 0;
+        if (deleted && attachmentId is { } id)
+            TryDeleteFile(GetPlainAttachmentPath(id));
+        return deleted;
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try { File.Delete(path); }
+        catch { /* an orphaned file is harmless; never fail the request over it */ }
+    }
+
+    public PlainMessageRecord? GetLastPlainMessage(Guid chatId)
+    {
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"SELECT {PlainMessageColumns} FROM plain_messages WHERE chat_id = @chat ORDER BY seq DESC LIMIT 1";
+        command.Parameters.AddWithValue("@chat", chatId.ToString());
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? ReadPlainMessage(reader) : null;
+    }
+
+    /// <summary>The name a device is known by now: its directory name if it has published one, else its registration name.</summary>
+    public IReadOnlyDictionary<Guid, string> GetDeviceDisplayNames(IEnumerable<Guid> deviceIds)
+    {
+        var ids = deviceIds.Distinct().ToList();
+        var results = new Dictionary<Guid, string>();
+        if (ids.Count == 0) return results;
+
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        var names = ids.Select((_, i) => $"@d{i}").ToList();
+        command.CommandText = $"""
+            SELECT d.id, COALESCE(e.display_name, d.display_name) AS name FROM devices d
+            LEFT JOIN directory_entries e ON e.device_id = d.id
+            WHERE d.id IN ({string.Join(",", names)})
+            """;
+        for (var i = 0; i < ids.Count; i++) command.Parameters.AddWithValue(names[i], ids[i].ToString());
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            if (Guid.TryParse(reader.GetString(0), out var id)) results[id] = reader.GetString(1);
+        return results;
+    }
+
+    /// <summary>Every remote-config key/value, for GET /config — see that table's own schema remarks.</summary>
+    public IReadOnlyDictionary<string, string> GetRemoteConfig()
+    {
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT key, value FROM remote_config";
+
+        var results = new Dictionary<string, string>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            results[(string)reader["key"]] = (string)reader["value"];
+        return results;
+    }
+
+    /// <summary>Admin sets or overwrites one flag/value; see POST /admin/config.</summary>
+    public void SetRemoteConfigValue(string key, string value)
+    {
+        using var connection = OpenConnection();
+        Execute(connection,
+            """
+            INSERT INTO remote_config (key, value, updated_at_utc) VALUES (@key, @value, @now)
+            ON CONFLICT(key) DO UPDATE SET value = @value, updated_at_utc = @now
+            """,
+            ("@key", key), ("@value", value), ("@now", Format(DateTimeOffset.UtcNow)));
+    }
+
+    /// <summary>Admin clears one flag/value, reverting every client back to its own built-in default; see DELETE /admin/config/{key}.</summary>
+    public void DeleteRemoteConfigValue(string key)
+    {
+        using var connection = OpenConnection();
+        Execute(connection, "DELETE FROM remote_config WHERE key = @key", ("@key", key));
     }
 
     private static LibraryFileRecord ReadLibraryFileRecord(SqliteDataReader reader) => new(

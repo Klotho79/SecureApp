@@ -38,6 +38,12 @@ var appBuildSecret = builder.Configuration["SECUREAPP_APP_BUILD_SECRET"];
 // once every device has a token, and before the relay is reachable from the public internet.
 var requireRecoveryToken = string.Equals(builder.Configuration["SECUREAPP_REQUIRE_RECOVERY_TOKEN"], "true", StringComparison.OrdinalIgnoreCase);
 
+// 2026-11-22 (Verze B): a further device of an already-known e-mail is approved on the spot only when it proves it knows
+// the account password (AccountProof, see POST /activation/request). ON by default — the 2026-11-21 "e-mail alone is
+// enough" shortcut let anyone who learned a member's e-mail join as them. Set SECUREAPP_REQUIRE_ACCOUNT_PROOF=false to
+// restore the old behaviour (an emergency switch, not a setting to live with).
+var requireAccountProof = !string.Equals(builder.Configuration["SECUREAPP_REQUIRE_ACCOUNT_PROOF"], "false", StringComparison.OrdinalIgnoreCase);
+
 // PILOT (2026-10-31, VPN_EMBED_PLAN.md) - vestavěný tunel (appka si sama vyžádá/zapne WireGuard,
 // viz /device/wireguard/config níže) nikdy neběžel na reálném zařízení. Uživatelovo rozhodnutí:
 // nejdřív jen "Zařízení S23+ uživatele Vilém" (6b4bf8e9-131b-4304-8368-c831a32c5a2b, zjištěno
@@ -670,11 +676,96 @@ app.MapPost("/activation/request", (CreateActivationRequestRequest body, HttpCon
     var requestId = db.CreateActivationRequest(body.DisplayName, body.Email, body.KeyFingerprint);
 
     // 2026-11-18 (user: "uživatel vytvoří účet a já ho schválím, vše ostatní udělá appka" — chosen together with
-    // dropping the library's encryption, which leaves device auth as the only gate): the request now WAITS for an
-    // admin (POST /admin/activation-requests/{id}/approve, from the admin's own device), instead of the
-    // auto-approval of 2026-09-19 that let anyone holding the APK in. The client's PollActivationAsync loop already
-    // handles Pending; an admin device is told about the request by its own background sweep.
+    // dropping the library's encryption, which leaves device auth as the only gate): a genuinely NEW e-mail still
+    // WAITS for an admin (POST /admin/activation-requests/{id}/approve), instead of the 2026-09-19 auto-approval
+    // that let anyone holding the APK in.
+    //
+    // 2026-11-21 (user's own explicit choice, plans/ACCOUNTS_MULTIDEVICE_PLAN.md — "shared account across
+    // platforms" should feel instant): a SECOND (or third...) device for an e-mail that already has at least one
+    // Approved device auto-approves itself right here, no admin click needed — this is the actual "log in
+    // elsewhere" moment the plan calls for. Security tradeoff stated plainly, not glossed over: this trusts a
+    // matching e-mail ALONE (no proof of possessing the identity-backup passphrase) — anyone who learns a real
+    // member's e-mail could self-activate a device under their name and inherit their role (never Admin, see
+    // InheritPolicyFromSibling's own remarks) without further proof. Accepted deliberately for this small,
+    // admin-curated community; the admin's device-management list still shows every device that joins this way.
+    //
+    // 2026-11-21 (user's own ask: "jednoduche predani apky a vytvoreni uctu"): an ADMIN-issued invitation link is the
+    // other way in. A valid, unused, unexpired token issued for exactly THIS e-mail approves a genuinely new e-mail on
+    // the spot, with the role the admin picked when inviting — the admin already decided when they created the invite,
+    // so there is nothing left to wait for. A known e-mail keeps inheriting its sibling's role instead (the invite is
+    // still consumed so a link cannot be replayed).
+    //
+    // 2026-11-22 (Verze B) closes that hole: for a known e-mail the on-the-spot approval now needs PROOF of the account
+    // password — the AccountProof (the lookup key of the person's identity backup) must match a backup that a device of
+    // THIS e-mail uploaded — or an admin-issued invitation for it. Anything else (a stranger who only knows the e-mail,
+    // an older app version that sends no proof, an account whose backup predates owner tracking) stays Pending and is
+    // decided by an admin, exactly like a new e-mail.
+    var inviteRole = string.IsNullOrWhiteSpace(body.InviteToken) ? null : db.TryConsumePersonInvite(body.InviteToken, body.Email);
+    if (db.HasApprovedDeviceForEmail(body.Email))
+    {
+        var proven = !requireAccountProof || inviteRole is not null || db.IsIdentityBackupOwnedBy(body.AccountProof ?? string.Empty, body.Email);
+        if (proven && db.ApproveActivationRequest(requestId) is { } autoApproved)
+            db.InheritPolicyFromSibling(autoApproved.DeviceId);
+    }
+    else if (inviteRole is { } invitedRole && db.ApproveActivationRequest(requestId) is { } invited)
+    {
+        db.SetDevicePolicy(invited.DeviceId, invitedRole is 1 or 2 or 3 ? invitedRole : 1, new List<string>());
+    }
+
+    // The client's PollActivationAsync loop already handles both Pending and (now, possibly instantly) Approved;
+    // an admin device is told about a genuinely-new-e-mail Pending request by its own background sweep.
     return Results.Ok(new CreateActivationRequestResponse(requestId));
+});
+
+// --- Person invitations (2026-11-21) — see RelayDatabase's person_invites remarks.
+// Admin-only (an Admin device or the admin secret, same gate as /admin/activation-requests): names the person +
+// e-mail + role and gets back the token the app turns into a link/QR. Role may never be Admin (same rule as approve).
+app.MapPost("/invitations", (HttpRequest request, CreatePersonInviteRequest body, RelayDatabase db) =>
+{
+    if (!IsAdminAuthorizedOrAdminDevice(request, adminSecret, db))
+        return Results.Unauthorized();
+    if (string.IsNullOrWhiteSpace(body.DisplayName) || string.IsNullOrWhiteSpace(body.Email) || !body.Email.Contains('@'))
+        return Results.BadRequest("DisplayName and a valid Email are required.");
+    if (body.Role is not (1 or 2 or 3))
+        return Results.BadRequest("Role must be Modifier (1), Viewer (2) or Redaktor (3) — a new member is never Admin.");
+
+    Guid? createdBy = TryGetDeviceAuth(request, db, out var creatorId) ? creatorId : null;
+    var hours = Math.Clamp(body.ValidForHours, 1, 24 * 14);
+    var token = db.CreatePersonInvite(body.DisplayName, body.Email, body.Role, createdBy, TimeSpan.FromHours(hours), out var expiresAtUtc);
+    return Results.Ok(new PersonInviteResponse(token, expiresAtUtc));
+});
+
+// Open invitations (2026-11-23, Verze B): an admin sees what is still waiting and may withdraw one (its link dies at once).
+app.MapGet("/invitations", (HttpRequest request, RelayDatabase db) =>
+    IsAdminAuthorizedOrAdminDevice(request, adminSecret, db)
+        ? Results.Ok(db.ListOpenPersonInvites())
+        : Results.Unauthorized());
+
+app.MapDelete("/invitations/{id}", (string id, HttpRequest request, RelayDatabase db) =>
+{
+    if (!IsAdminAuthorizedOrAdminDevice(request, adminSecret, db))
+        return Results.Unauthorized();
+    return db.RevokePersonInvite(id) ? Results.NoContent() : Results.NotFound();
+});
+
+// What the app reads after the invited person opens the link: name + e-mail to prefill, so they type nothing but a
+// password. Public (the person has no credential yet); the token itself is the unguessable secret and the route is
+// strictly rate-limited like every other redeem-a-code route. Never consumes the invitation.
+app.MapGet("/invitations/{token}", (string token, RelayDatabase db) =>
+    db.PeekPersonInvite(token) is { } invite
+        ? Results.Ok(new PersonInvitePeekResponse(invite.DisplayName, invite.Email, invite.ExpiresAtUtc))
+        : Results.NotFound());
+
+// The page behind the link / QR code a person receives: one screen with the right download for their device and
+// the way to hand the invitation to the app. Public + read-only (peeks, never consumes).
+app.MapGet("/join/{token}", (string token, HttpRequest request, RelayDatabase db) =>
+{
+    var invite = db.PeekPersonInvite(token);
+    var userAgent = request.Headers.UserAgent.ToString();
+    var androidAvailable = File.Exists(Path.Combine(downloadsDir, "secureapp-android.apk"));
+    var windowsAvailable = File.Exists(Path.Combine(downloadsDir, "secureapp-windows-portable.zip"));
+    var noAdminAvailable = File.Exists(Path.Combine(downloadsDir, "install-no-admin.bat")) && File.Exists(Path.Combine(downloadsDir, "install-no-admin.ps1"));
+    return Results.Content(JoinPageHtml(invite, token, userAgent, androidAvailable, windowsAvailable, noAdminAvailable), "text/html; charset=utf-8", statusCode: invite is null ? 410 : 200);
 });
 
 // Deliberately unauthenticated (like /register) — the request id itself is an unguessable GUID the
@@ -736,12 +827,15 @@ app.MapPost("/admin/activation-requests/{id:guid}/approve", (Guid id, HttpReques
 // /activation/request right above: a device that just lost its local data has no device credential
 // left. {lookupKey} is SHA-256(email+passphrase) computed CLIENT-SIDE — this relay never sees either
 // raw value, only this derived key and an envelope it cannot decrypt without the passphrase.
-app.MapPut("/identity-backup/{lookupKey}", (string lookupKey, IdentityBackupDto body, RelayDatabase db) =>
+app.MapPut("/identity-backup/{lookupKey}", (string lookupKey, IdentityBackupDto body, HttpRequest request, RelayDatabase db) =>
 {
     if (string.IsNullOrWhiteSpace(body.EnvelopeJson))
         return Results.BadRequest("EnvelopeJson is required.");
 
-    db.UpsertIdentityBackup(lookupKey, body.EnvelopeJson);
+    // Still open to a device with no credentials (disaster recovery), but when the uploader IS an authenticated device the
+    // backup is tied to that device's approved e-mail (2026-11-22) — that tie is what an activation AccountProof checks.
+    var ownerEmail = TryGetDeviceAuth(request, db, out var uploaderId) ? db.GetMemberEmail(uploaderId) : null;
+    db.UpsertIdentityBackup(lookupKey, body.EnvelopeJson, ownerEmail);
     return Results.Ok();
 });
 
@@ -751,7 +845,45 @@ app.MapGet("/identity-backup/{lookupKey}", (string lookupKey, RelayDatabase db) 
     return envelopeJson is null ? Results.NotFound() : Results.Ok(new IdentityBackupDto(envelopeJson));
 });
 
-app.MapPost("/admin/activation-requests/{id:guid}/reject", (Guid id, HttpRequest request, RelayDatabase db) =>
+// Encrypted-chat history backup (2026-11-22, Verze B). The blob is sealed on the device (AES-GCM, key = Argon2id over
+// e-mail + account password), so the relay stores bytes it cannot read. {lookupId} is a second, independent half of that
+// Argon2id output: knowing it requires the password. A device must be authenticated to WRITE (and is tied to its approved
+// e-mail); reading needs only the id, like /identity-backup, because a freshly restored device has no credentials yet.
+const int MaxChatHistoryBytes = 64 * 1024 * 1024;
+app.MapPut("/chat-history/{lookupId}", async (string lookupId, HttpRequest request, RelayDatabase db) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId))
+        return Results.Unauthorized();
+    if (lookupId.Length != 64 || !lookupId.All(Uri.IsHexDigit))
+        return Results.BadRequest("Invalid lookup id.");
+    var email = db.GetMemberEmail(deviceId);
+    if (string.IsNullOrWhiteSpace(email))
+        return Results.Conflict("This device has no approved e-mail.");
+
+    using var buffer = new MemoryStream();
+    var chunk = new byte[81920];
+    int read;
+    while ((read = await request.Body.ReadAsync(chunk)) > 0)
+    {
+        if (buffer.Length + read > MaxChatHistoryBytes)
+            return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+        buffer.Write(chunk, 0, read);
+    }
+    if (buffer.Length == 0)
+        return Results.BadRequest("Empty backup.");
+
+    return db.UpsertChatHistoryBackup(lookupId.ToLowerInvariant(), email, buffer.ToArray()) ? Results.Ok() : Results.StatusCode(StatusCodes.Status403Forbidden);
+});
+
+app.MapGet("/chat-history/{lookupId}", (string lookupId, RelayDatabase db) =>
+{
+    if (lookupId.Length != 64 || !lookupId.All(Uri.IsHexDigit))
+        return Results.BadRequest("Invalid lookup id.");
+    var blob = db.GetChatHistoryBackup(lookupId.ToLowerInvariant());
+    return blob is null ? Results.NotFound() : Results.File(blob, "application/octet-stream");
+});
+
+app.MapPost("/admin/activation-requests/{id:guid}/reject",(Guid id, HttpRequest request, RelayDatabase db) =>
 {
     if (!IsAdminAuthorizedOrAdminDevice(request, adminSecret, db))
         return Results.Unauthorized();
@@ -814,6 +946,78 @@ app.MapPost("/admin/devices/{id:guid}/deregister", async (Guid id, HttpRequest r
         }
     }
     return Results.Ok(new { WireGuardPeersDisabled = disabled });
+});
+
+// Removed members (2026-11-23, Verze B): who was deregistered, so an admin can invite them back with one tap, and a reset of an
+// account's password-protected backups for a member who lost the password.
+app.MapGet("/admin/removed-members", (HttpRequest request, RelayDatabase db) =>
+    IsAdminAuthorizedOrAdminDevice(request, adminSecret, db) ? Results.Ok(db.ListRemovedMembers()) : Results.Unauthorized());
+
+app.MapDelete("/admin/removed-members/{id:long}", (long id, HttpRequest request, RelayDatabase db) =>
+{
+    if (!IsAdminAuthorizedOrAdminDevice(request, adminSecret, db))
+        return Results.Unauthorized();
+    return db.ForgetRemovedMember(id) ? Results.NoContent() : Results.NotFound();
+});
+
+app.MapPost("/admin/accounts/reset", (HttpRequest request, ResetAccountRequest body, RelayDatabase db) =>
+{
+    if (!IsAdminAuthorized(request, adminSecret))
+        return Results.Unauthorized();
+    if (string.IsNullOrWhiteSpace(body.Email) || !body.Email.Contains('@'))
+        return Results.BadRequest("A valid Email is required.");
+    return Results.Ok(new ResetAccountResponse(db.ResetAccountBackups(body.Email)));
+});
+
+// Admin announcements (2026-11-28): one-way notices an admin writes; every device shows each one until it acknowledges it.
+// The app polls GET /announcements (start, resume, push) — the "announcements-changed" frame is only a nudge to re-fetch.
+app.MapPost("/admin/announcements", (HttpRequest request, CreateAnnouncementRequest body, RelayDatabase db, ConnectionRegistry registry) =>
+{
+    if (!IsAdminAuthorizedOrAdminDevice(request, adminSecret, db))
+        return Results.Unauthorized();
+    var title = body.Title?.Trim() ?? "";
+    var text = body.Body?.Trim() ?? "";
+    if (title.Length is 0 or > 120) return Results.BadRequest("Title is required (at most 120 characters).");
+    if (text.Length is 0 or > 4000) return Results.BadRequest("Body is required (at most 4000 characters).");
+    if (body.Level is < 0 or > 2) return Results.BadRequest("Level must be 0 (info), 1 (important) or 2 (critical).");
+    TimeSpan? validFor = body.ValidForDays > 0 ? TimeSpan.FromDays(Math.Min(body.ValidForDays, 365)) : null;
+    var created = db.CreateAnnouncement(title, text, body.Level, validFor);
+
+    var frameJson = RelayProtocol.Serialize(new WireFrame { Type = "announcements-changed" });
+    var targets = db.ListAllDeviceIds();
+    _ = Task.Run(async () =>
+    {
+        foreach (var target in targets)
+            await registry.TrySendAsync(target, frameJson);
+    });
+    return Results.Ok(new AnnouncementDto(created.Id, created.Title, created.Body, created.Level, created.CreatedAtUtc));
+});
+
+app.MapGet("/admin/announcements", (HttpRequest request, RelayDatabase db) =>
+    IsAdminAuthorizedOrAdminDevice(request, adminSecret, db) ? Results.Ok(db.ListAnnouncementsForAdmin()) : Results.Unauthorized());
+
+app.MapDelete("/admin/announcements/{id:guid}", (Guid id, HttpRequest request, RelayDatabase db) =>
+{
+    if (!IsAdminAuthorizedOrAdminDevice(request, adminSecret, db))
+        return Results.Unauthorized();
+    return db.DeleteAnnouncement(id) ? Results.NoContent() : Results.NotFound();
+});
+
+app.MapGet("/announcements", (HttpRequest request, RelayDatabase db) =>
+    TryGetDeviceAuth(request, db, out var deviceId)
+        ? Results.Ok(db.ListPendingAnnouncements(deviceId).Select(a => new AnnouncementDto(a.Id, a.Title, a.Body, a.Level, a.CreatedAtUtc)))
+        : Results.Unauthorized());
+
+app.MapGet("/announcements/all", (HttpRequest request, RelayDatabase db) =>
+    TryGetDeviceAuth(request, db, out var deviceId)
+        ? Results.Ok(db.ListAnnouncementHistory(deviceId).Select(h => new AnnouncementHistoryDto(h.Announcement.Id, h.Announcement.Title, h.Announcement.Body, h.Announcement.Level, h.Announcement.CreatedAtUtc, h.Acknowledged)))
+        : Results.Unauthorized());
+
+app.MapPost("/announcements/{id:guid}/ack",(Guid id, HttpRequest request, RelayDatabase db) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId))
+        return Results.Unauthorized();
+    return db.AcknowledgeAnnouncement(id, deviceId) ? Results.NoContent() : Results.NotFound();
 });
 
 app.MapPost("/library/files", async (HttpRequest request, RelayDatabase db) =>
@@ -1548,6 +1752,135 @@ MapOpicentrumBoard("/opicentrum-volno-board", "volno", (db, id, blob) => db.SetO
 // Position-suggestion staffing config (2026-10-25, POZICE_NAVRH_PLAN.md) — older clients ignore its "board-changed" push.
 MapOpicentrumBoard("/opicentrum-staffing-config", "staffing", (db, id, blob) => db.SetOpicentrumStaffingConfig(id, blob), db => db.GetOpicentrumStaffingConfig(), adminOnlyWrite: true);
 
+// --- Duty roster (Kalendář služeb). Every member sees the calendar live and may sign up for a free day under their own
+// name (pending); Admin/Modifier confirm, release and edit anything. First write wins (409 for the second). The workbook is
+// regenerated from the uploaded template on demand, so the Admin/Modifier devices keep a current xlsx.
+
+static bool TryParseDutyDate(string? text, out DateOnly date)
+    => DateOnly.TryParseExact(text, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out date);
+
+static IResult DutyResultToHttp(DutyResult result) => result switch
+{
+    DutyResult.Ok => Results.NoContent(),
+    DutyResult.NotFound => Results.NotFound(),
+    DutyResult.Conflict => Results.Conflict("Tento den už je obsazený nebo čeká na schválení."),
+    DutyResult.NotPaired => Results.UnprocessableEntity("Nejste spárováni se jménem v kalendáři."),
+    DutyResult.Forbidden => Results.StatusCode(StatusCodes.Status403Forbidden),
+    _ => Results.BadRequest("Neplatný požadavek."),
+};
+
+void PushDutyChanged(RelayDatabase db, ConnectionRegistry registry, Guid exceptDeviceId)
+{
+    var frameJson = RelayProtocol.Serialize(new WireFrame { Type = "duty-changed" });
+    _ = Task.Run(async () =>
+    {
+        foreach (var id in registry.ConnectedDeviceIds())
+            if (id != exceptDeviceId)
+                await registry.TrySendAsync(id, frameJson);
+    });
+}
+
+app.MapGet("/duty/calendar", (HttpRequest request, RelayDatabase db) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId))
+        return Results.Unauthorized();
+    return Results.Ok(db.GetDutyCalendar(deviceId, IsAdminOrModifier(db, deviceId)));
+});
+
+IResult RunDutyWrite(HttpRequest request, RelayDatabase db, ConnectionRegistry registry, bool managerOnly, Func<Guid, bool, DutyResult> write)
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId))
+        return Results.Unauthorized();
+    var manager = IsAdminOrModifier(db, deviceId);
+    if (managerOnly && !manager)
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+    var result = write(deviceId, manager);
+    if (result == DutyResult.Ok)
+        PushDutyChanged(db, registry, deviceId);
+    return DutyResultToHttp(result);
+}
+
+app.MapPost("/duty/claim", (HttpRequest request, DutyDateRequest body, RelayDatabase db, ConnectionRegistry registry) =>
+    !TryParseDutyDate(body.Date, out var date) ? Results.BadRequest("Neplatné datum.")
+        : RunDutyWrite(request, db, registry, false, (id, manager) => db.ClaimDuty(id, date, manager)));
+
+app.MapPost("/duty/release", (HttpRequest request, DutyDateRequest body, RelayDatabase db, ConnectionRegistry registry) =>
+    !TryParseDutyDate(body.Date, out var date) ? Results.BadRequest("Neplatné datum.")
+        : RunDutyWrite(request, db, registry, false, (id, manager) => db.ReleaseDuty(id, date, manager)));
+
+app.MapPost("/duty/confirm", (HttpRequest request, DutyDateRequest body, RelayDatabase db, ConnectionRegistry registry) =>
+    !TryParseDutyDate(body.Date, out var date) ? Results.BadRequest("Neplatné datum.")
+        : RunDutyWrite(request, db, registry, true, (id, _) => db.ConfirmDuty(id, date)));
+
+app.MapPost("/duty/set", (HttpRequest request, DutySetRequest body, RelayDatabase db, ConnectionRegistry registry) =>
+    !TryParseDutyDate(body.Date, out var date) ? Results.BadRequest("Neplatné datum.")
+        : RunDutyWrite(request, db, registry, true, (id, _) => db.SetDuty(id, date, body.Person)));
+
+app.MapGet("/duty/pairing", (HttpRequest request, RelayDatabase db) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId))
+        return Results.Unauthorized();
+    if (!IsAdminOrModifier(db, deviceId))
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+    return Results.Ok(db.GetDutyPairing());
+});
+
+app.MapPost("/duty/pair", (HttpRequest request, DutyPairRequest body, RelayDatabase db) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId))
+        return Results.Unauthorized();
+    if (!IsAdminOrModifier(db, deviceId))
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+    return DutyResultToHttp(db.PairDuty(body.Name, body.DeviceId));
+});
+
+// Raw xlsx as the request body. Used for the first import and for "Znovu importovat" after the file was edited in Excel.
+app.MapPost("/duty/import", async (HttpRequest request, RelayDatabase db, ConnectionRegistry registry) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId))
+        return Results.Unauthorized();
+    if (!IsAdminOrModifier(db, deviceId))
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+    using var buffer = new MemoryStream();
+    await request.Body.CopyToAsync(buffer);
+    if (buffer.Length is 0 or > 20 * 1024 * 1024)
+        return Results.BadRequest("Soubor je prázdný nebo příliš velký.");
+
+    DutyParsedWorkbook parsed;
+    try
+    {
+        buffer.Position = 0;
+        parsed = DutyWorkbook.Parse(buffer);
+    }
+    catch (Exception ex) when (ex is not OperationCanceledException)
+    {
+        return Results.BadRequest($"Soubor se nepodařilo přečíst: {ex.Message}");
+    }
+
+    db.ImportDuty(buffer.ToArray(), parsed, db.GetDeviceDisplayName(deviceId));
+    PushDutyChanged(db, registry, deviceId);
+    return Results.Ok(db.GetDutyCalendar(deviceId, true));
+});
+
+app.MapGet("/duty/xlsx", (HttpRequest request, RelayDatabase db) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId))
+        return Results.Unauthorized();
+    if (!IsAdminOrModifier(db, deviceId))
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+    if (long.TryParse(request.Query["since"], out var since) && since == db.GetDutyRevision())
+        return Results.StatusCode(StatusCodes.Status304NotModified);
+
+    var workbook = db.GetDutyWorkbook();
+    if (workbook is null)
+        return Results.NotFound();
+    request.HttpContext.Response.Headers["X-Duty-Revision"] = workbook.Value.Revision.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    return Results.File(workbook.Value.Content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Robotická operativa.xlsx");
+});
+
 // Notice board. Posting is gated on the caller's assigned role (Admin=0/Modifier=1) — reading is
 // open to any member. content_blob is opaque ciphertext (encrypted client-side with the shared
 // community key), so the relay never sees the message text.
@@ -1602,6 +1935,87 @@ app.MapPut("/board/{id:guid}", (HttpRequest request, Guid id, CreateBoardPostReq
         return Results.BadRequest("Empty post.");
 
     return db.UpdateBoardPost(id, body.ContentBlob) ? Results.NoContent() : Results.NotFound();
+});
+
+// --- Oznámení archive in Chaty (2026-11-29): a tree of tabs/folders with notices in it. Everyone reads (one snapshot call);
+// Admin/Modifier devices write. Notice text is ciphertext (shared community key), exactly like the board above.
+app.MapGet("/notices", (HttpRequest request, RelayDatabase db) =>
+{
+    if (!TryGetDeviceAuth(request, db, out _))
+        return Results.Unauthorized();
+    var sections = db.ListNoticeSections().Select(s => new NoticeSectionDto(s.Id, s.ParentId, s.Name, s.SortOrder)).ToList();
+    var notices = db.ListNotices(1000)
+        .Select(n => new NoticeDto(n.Id, n.SectionId, n.ContentBlob, n.Important, n.CreatedAtUtc, n.UpdatedAtUtc, n.ExpiresAtUtc, n.AuthorDeviceId, n.AuthorDisplayName))
+        .ToList();
+    return Results.Ok(new NoticesSnapshotDto(sections, notices));
+});
+
+app.MapPost("/notices/sections", (HttpRequest request, CreateNoticeSectionRequest body, RelayDatabase db) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId)) return Results.Unauthorized();
+    if (!IsAdminOrModifier(db, deviceId)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+    var name = body.Name?.Trim() ?? "";
+    if (name.Length is 0 or > 60) return Results.BadRequest("Name is required (at most 60 characters).");
+    var created = db.CreateNoticeSection(body.ParentId, name);
+    return created is null
+        ? Results.BadRequest("Parent does not exist or the structure would be deeper than 3 levels.")
+        : Results.Ok(new NoticeSectionDto(created.Id, created.ParentId, created.Name, created.SortOrder));
+});
+
+app.MapPut("/notices/sections/{id:guid}", (HttpRequest request, Guid id, RenameNoticeSectionRequest body, RelayDatabase db) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId)) return Results.Unauthorized();
+    if (!IsAdminOrModifier(db, deviceId)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+    var name = body.Name?.Trim() ?? "";
+    if (name.Length is 0 or > 60) return Results.BadRequest("Name is required (at most 60 characters).");
+    return db.RenameNoticeSection(id, name) ? Results.NoContent() : Results.NotFound();
+});
+
+app.MapPost("/notices/sections/{id:guid}/move", (HttpRequest request, Guid id, MoveNoticeSectionRequest body, RelayDatabase db) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId)) return Results.Unauthorized();
+    if (!IsAdminOrModifier(db, deviceId)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+    return db.MoveNoticeSection(id, body.ParentId) ? Results.NoContent() : Results.BadRequest("Cannot move there (missing, inside itself, or deeper than 3 levels).");
+});
+
+app.MapPost("/notices/sections/{id:guid}/reorder", (HttpRequest request, Guid id, bool up, RelayDatabase db) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId)) return Results.Unauthorized();
+    if (!IsAdminOrModifier(db, deviceId)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+    return db.ReorderNoticeSection(id, up) ? Results.NoContent() : Results.NotFound();
+});
+
+app.MapDelete("/notices/sections/{id:guid}", (HttpRequest request, Guid id, RelayDatabase db) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId)) return Results.Unauthorized();
+    if (!IsAdminOrModifier(db, deviceId)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+    return db.DeleteNoticeSection(id) ? Results.NoContent() : Results.NotFound();
+});
+
+app.MapPost("/notices", (HttpRequest request, SaveNoticeRequest body, RelayDatabase db) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId)) return Results.Unauthorized();
+    if (!IsAdminOrModifier(db, deviceId)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+    if (string.IsNullOrWhiteSpace(body.ContentBlob) || body.ContentBlob.Length > 40_000) return Results.BadRequest("Content is required (at most ~40 kB).");
+    if (body.SectionId is { } section && !db.NoticeSectionExists(section)) return Results.BadRequest("Unknown section.");
+    var id = db.CreateNotice(body.SectionId, body.ContentBlob, body.Important, body.ExpiresAtUtc, deviceId);
+    return Results.Ok(new { id });
+});
+
+app.MapPut("/notices/{id:guid}", (HttpRequest request, Guid id, SaveNoticeRequest body, RelayDatabase db) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId)) return Results.Unauthorized();
+    if (!IsAdminOrModifier(db, deviceId)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+    if (string.IsNullOrWhiteSpace(body.ContentBlob) || body.ContentBlob.Length > 40_000) return Results.BadRequest("Content is required (at most ~40 kB).");
+    if (body.SectionId is { } section && !db.NoticeSectionExists(section)) return Results.BadRequest("Unknown section.");
+    return db.UpdateNotice(id, body.SectionId, body.ContentBlob, body.Important, body.ExpiresAtUtc) ? Results.NoContent() : Results.NotFound();
+});
+
+app.MapDelete("/notices/{id:guid}", (HttpRequest request, Guid id, RelayDatabase db) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId)) return Results.Unauthorized();
+    if (!IsAdminOrModifier(db, deviceId)) return Results.StatusCode(StatusCodes.Status403Forbidden);
+    return db.DeleteNotice(id) ? Results.NoContent() : Results.NotFound();
 });
 
 // --- Shared-library-key escrow (2026-09-11) — see the wrapped_library_keys table's own remarks.
@@ -1944,6 +2358,336 @@ app.MapPost("/room-status/notes", (HttpRequest request, SetRoomStatusNoteOptions
     return Results.Ok();
 });
 
+// Remote config / feature flags (2026-11-21, plans/ACCOUNTS_MULTIDEVICE_PLAN.md Milestone F) — any
+// already-activated device may READ the whole set (same device-authenticated tier as
+// /room-status/options above); only the admin secret may WRITE, same gate as every other /admin/*
+// route (see IsAdminAuthorized's own remarks) — deliberately not Admin-role-gated like
+// /room-status/options, since a flag here can gate things an Admin DEVICE's own build might not
+// agree with yet (e.g. rolling a new feature back for everyone except the person physically holding
+// the admin secret).
+app.MapGet("/config", (HttpRequest request, RelayDatabase db) =>
+{
+    if (!TryGetDeviceAuth(request, db, out _))
+        return Results.Unauthorized();
+
+    return Results.Ok(new RemoteConfigResponse(db.GetRemoteConfig()));
+});
+
+app.MapPost("/admin/config", (HttpRequest request, SetRemoteConfigRequest body, RelayDatabase db) =>
+{
+    if (!IsAdminAuthorized(request, adminSecret))
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+    if (string.IsNullOrWhiteSpace(body.Key))
+        return Results.BadRequest("Key is required.");
+
+    if (body.Value is null)
+        db.DeleteRemoteConfigValue(body.Key);
+    else
+        db.SetRemoteConfigValue(body.Key, body.Value);
+    return Results.Ok();
+});
+
+// Unencrypted chat (2026-11-21, plans/ACCOUNTS_MULTIDEVICE_PLAN.md Milestone C) — a classic server-stored chat for
+// every device of a person (devices sharing an e-mail), deliberately NOT end-to-end encrypted (see the plain_chats
+// tables' schema remarks). All device-authenticated; a chat the caller isn't part of answers 404, not 403.
+app.MapGet("/plain-chats/people", (HttpRequest request, RelayDatabase db) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId))
+        return Results.Unauthorized();
+
+    var mine = db.GetPersonDevices(deviceId);
+    var seen = new HashSet<Guid>();
+    var people = new List<PlainChatPersonDto>();
+    foreach (var member in db.GetDirectoryMembers(deviceId))
+    {
+        if (mine.Contains(member.DeviceId) || seen.Contains(member.DeviceId)) continue;
+        var personDevices = db.GetPersonDevices(member.DeviceId);
+        foreach (var sibling in personDevices) seen.Add(sibling); // one entry per person
+        people.Add(new PlainChatPersonDto(member.DeviceId, member.DisplayName, personDevices.ToList()));
+    }
+    return Results.Ok(people);
+});
+
+app.MapGet("/plain-chats", (HttpRequest request, RelayDatabase db) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId))
+        return Results.Unauthorized();
+
+    var mine = db.GetPersonDevices(deviceId);
+    var chats = db.GetPlainChatsForDevices(mine)
+        .Select(chat => BuildPlainChatDto(db, chat, mine))
+        .OrderByDescending(chat => chat.LastMessageAtUtc ?? DateTimeOffset.MinValue)
+        .ToList();
+    return Results.Ok(chats);
+});
+
+app.MapPost("/plain-chats", (HttpRequest request, CreatePlainChatRequest body, RelayDatabase db) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId))
+        return Results.Unauthorized();
+
+    var mine = db.GetPersonDevices(deviceId);
+    var requested = (body.MemberDeviceIds ?? []).Where(id => id != Guid.Empty && !mine.Contains(id)).Distinct().ToList();
+    if (requested.Count == 0)
+        return Results.BadRequest("Choose at least one other person.");
+    if (requested.Count > 50)
+        return Results.BadRequest("A chat can have at most 50 people.");
+
+    var known = db.GetDeviceDisplayNames(requested);
+    if (requested.Any(id => !known.ContainsKey(id)))
+        return Results.BadRequest("Unknown member.");
+
+    // Two chosen devices of the same person are one member.
+    var people = new List<Guid>();
+    var covered = new HashSet<Guid>();
+    foreach (var id in requested)
+    {
+        if (covered.Contains(id)) continue;
+        foreach (var sibling in db.GetPersonDevices(id)) covered.Add(sibling);
+        people.Add(id);
+    }
+
+    var title = body.Title?.Trim();
+    if (title is { Length: > 80 })
+        return Results.BadRequest("Title is too long.");
+    var isGroup = people.Count > 1 || !string.IsNullOrEmpty(title);
+
+    if (!isGroup)
+    {
+        // A 1:1 with the same person is reused, never duplicated.
+        var other = db.GetPersonDevices(people[0]);
+        var existing = db.GetPlainChatsForDevices(mine).FirstOrDefault(chat =>
+            !chat.IsGroup && chat.MemberDeviceIds.All(m => mine.Contains(m) || other.Contains(m)) && chat.MemberDeviceIds.Any(other.Contains));
+        if (existing is not null)
+            return Results.Ok(BuildPlainChatDto(db, existing, mine));
+    }
+
+    var chatId = db.CreatePlainChat(deviceId, string.IsNullOrEmpty(title) ? null : title, isGroup, people.Append(deviceId));
+    return Results.Ok(BuildPlainChatDto(db, db.GetPlainChat(chatId)!, mine));
+});
+
+app.MapGet("/plain-chats/{id:guid}/messages", (Guid id, long? after, HttpRequest request, RelayDatabase db) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId))
+        return Results.Unauthorized();
+
+    var mine = db.GetPersonDevices(deviceId);
+    if (db.GetPlainChat(id) is not { } chat || !chat.MemberDeviceIds.Any(mine.Contains))
+        return Results.NotFound();
+
+    var messages = db.GetPlainMessages(id, after ?? 0, 200);
+    var names = db.GetDeviceDisplayNames(messages.Select(m => m.SenderDeviceId));
+    return Results.Ok(messages.Select(m => ToPlainMessageDto(m, names, mine)).ToList());
+});
+
+app.MapPost("/plain-chats/{id:guid}/messages", (Guid id, HttpRequest request, SendPlainMessageRequest body, RelayDatabase db, ConnectionRegistry registry) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId))
+        return Results.Unauthorized();
+
+    var mine = db.GetPersonDevices(deviceId);
+    if (db.GetPlainChat(id) is not { } chat || !chat.MemberDeviceIds.Any(mine.Contains))
+        return Results.NotFound();
+
+    var text = body.Body?.Trim();
+    if (string.IsNullOrEmpty(text))
+        return Results.BadRequest("Message is empty.");
+    if (text.Length > 4000)
+        return Results.BadRequest("Message is too long.");
+
+    var message = db.AppendPlainMessage(id, deviceId, text, body.Id);
+    PushPlainChatChanged(db, registry, id, chat.MemberDeviceIds, except: deviceId);
+    return Results.Ok(ToPlainMessageDto(message, db.GetDeviceDisplayNames([deviceId]), mine));
+});
+
+// A file of any type as a message (2026-11-23, Verze B). Raw body, ?fileName= and an optional ?clientId= (same retry idempotency as a
+// text message). The text part says "📎 name" so an app that predates attachments still shows something sensible.
+const long MaxPlainAttachmentBytes = 50L * 1024 * 1024;
+app.MapPost("/plain-chats/{id:guid}/attachments", async (Guid id, HttpRequest request, RelayDatabase db, ConnectionRegistry registry) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId))
+        return Results.Unauthorized();
+
+    var mine = db.GetPersonDevices(deviceId);
+    if (db.GetPlainChat(id) is not { } chat || !chat.MemberDeviceIds.Any(mine.Contains))
+        return Results.NotFound();
+
+    var fileName = Path.GetFileName(request.Query["fileName"].ToString().Trim());
+    if (string.IsNullOrWhiteSpace(fileName) || fileName.Length > 200)
+        return Results.BadRequest("fileName is required (at most 200 characters).");
+    Guid? clientId = Guid.TryParse(request.Query["clientId"].ToString(), out var parsedClientId) ? parsedClientId : null;
+
+    // A retry of a send that already went through must not store the file a second time.
+    var attachmentId = Guid.NewGuid();
+    var path = db.GetPlainAttachmentPath(attachmentId);
+    long size;
+    try
+    {
+        await using (var file = File.Create(path))
+        {
+            var chunk = new byte[81920];
+            int read;
+            size = 0;
+            while ((read = await request.Body.ReadAsync(chunk)) > 0)
+            {
+                size += read;
+                if (size > MaxPlainAttachmentBytes)
+                {
+                    file.Close();
+                    File.Delete(path);
+                    return Results.StatusCode(StatusCodes.Status413PayloadTooLarge);
+                }
+                await file.WriteAsync(chunk.AsMemory(0, read));
+            }
+        }
+    }
+    catch
+    {
+        try { File.Delete(path); } catch { }
+        throw;
+    }
+    if (size == 0)
+    {
+        File.Delete(path);
+        return Results.BadRequest("The file is empty.");
+    }
+
+    var message = db.AppendPlainMessage(id, deviceId, $"📎 {fileName}", clientId, attachmentId, fileName, size);
+    if (message.AttachmentId != attachmentId)
+        File.Delete(path); // the client id was already used — the earlier message (and its file) stands
+    PushPlainChatChanged(db, registry, id, chat.MemberDeviceIds, except: deviceId);
+    return Results.Ok(ToPlainMessageDto(message, db.GetDeviceDisplayNames([deviceId]), mine));
+});
+
+app.MapGet("/plain-chats/{id:guid}/attachments/{attachmentId:guid}", (Guid id, Guid attachmentId, HttpRequest request, RelayDatabase db) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId))
+        return Results.Unauthorized();
+
+    var mine = db.GetPersonDevices(deviceId);
+    if (db.GetPlainChat(id) is not { } chat || !chat.MemberDeviceIds.Any(mine.Contains))
+        return Results.NotFound();
+    if (db.FindPlainAttachmentMessage(id, attachmentId) is not { } message)
+        return Results.NotFound();
+
+    var path = db.GetPlainAttachmentPath(attachmentId);
+    return File.Exists(path) ? Results.File(path, "application/octet-stream") : Results.NotFound();
+});
+
+// Delete one of the caller's OWN messages (any device of the same person may), 2026-11-22. The row stays with a "deleted" text so
+// the other members' cursors and the chat list's last-message line stay consistent; members are told via the usual push.
+app.MapDelete("/plain-chats/{id:guid}/messages/{seq:long}", (Guid id, long seq, HttpRequest request, RelayDatabase db, ConnectionRegistry registry) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId))
+        return Results.Unauthorized();
+
+    var mine = db.GetPersonDevices(deviceId);
+    if (db.GetPlainChat(id) is not { } chat || !chat.MemberDeviceIds.Any(mine.Contains))
+        return Results.NotFound();
+
+    if (!db.DeletePlainMessage(id, seq, mine.ToList()))
+        return Results.NotFound();
+
+    PushPlainChatChanged(db, registry, id, chat.MemberDeviceIds, except: deviceId);
+    return Results.NoContent();
+});
+
+app.MapGet("/plain-chats/{id:guid}/members", (Guid id, HttpRequest request, RelayDatabase db) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId))
+        return Results.Unauthorized();
+
+    var mine = db.GetPersonDevices(deviceId);
+    if (db.GetPlainChat(id) is not { } chat || !chat.MemberDeviceIds.Any(mine.Contains))
+        return Results.NotFound();
+
+    var canManage = chat.IsGroup && CanManagePlainChat(db, chat, deviceId, mine);
+    var names = db.GetDeviceDisplayNames(chat.MemberDeviceIds);
+    return Results.Ok(chat.MemberDeviceIds
+        .Select(m => new PlainChatMemberDto(m, names.GetValueOrDefault(m, "?"), mine.Contains(m), canManage && !mine.Contains(m), canManage))
+        .OrderByDescending(m => m.IsMe).ThenBy(m => m.DisplayName, StringComparer.CurrentCultureIgnoreCase).ToList());
+});
+
+// People who could still be added to a group: everyone published in the directory whose person isn't a member yet.
+app.MapGet("/plain-chats/{id:guid}/addable", (Guid id, HttpRequest request, RelayDatabase db) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId))
+        return Results.Unauthorized();
+
+    var mine = db.GetPersonDevices(deviceId);
+    if (db.GetPlainChat(id) is not { } chat || !chat.MemberDeviceIds.Any(mine.Contains))
+        return Results.NotFound();
+
+    return Results.Ok(AddablePlainChatPeople(db, chat, deviceId));
+});
+
+app.MapPost("/plain-chats/{id:guid}/members", (Guid id, HttpRequest request, AddPlainChatMemberRequest body, RelayDatabase db, ConnectionRegistry registry) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId))
+        return Results.Unauthorized();
+
+    var mine = db.GetPersonDevices(deviceId);
+    if (db.GetPlainChat(id) is not { } chat || !chat.MemberDeviceIds.Any(mine.Contains))
+        return Results.NotFound();
+    if (!chat.IsGroup)
+        return Results.BadRequest("Only a group can get more people — start a new group instead.");
+    if (!CanManagePlainChat(db, chat, deviceId, mine))
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+    if (chat.MemberDeviceIds.Count >= 50)
+        return Results.BadRequest("A chat can have at most 50 people.");
+    if (!AddablePlainChatPeople(db, chat, deviceId).Any(p => p.DeviceId == body.MemberDeviceId))
+        return Results.BadRequest("That person can't be added (unknown, or already in the chat).");
+
+    db.AddPlainChatMember(id, body.MemberDeviceId);
+    PushPlainChatChanged(db, registry, id, chat.MemberDeviceIds.Append(body.MemberDeviceId), except: deviceId);
+    return Results.NoContent();
+});
+
+// Renaming a group (2026-11-23, Verze B): founder or an Admin/Modifier, like adding/removing people. Everyone in it refreshes.
+app.MapPut("/plain-chats/{id:guid}/title", (Guid id, HttpRequest request, RenamePlainChatRequest body, RelayDatabase db, ConnectionRegistry registry) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId))
+        return Results.Unauthorized();
+
+    var mine = db.GetPersonDevices(deviceId);
+    if (db.GetPlainChat(id) is not { } chat || !chat.MemberDeviceIds.Any(mine.Contains))
+        return Results.NotFound();
+    if (!chat.IsGroup)
+        return Results.BadRequest("Only a group has a name.");
+    if (!CanManagePlainChat(db, chat, deviceId, mine))
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+    var title = body.Title?.Trim();
+    if (title is { Length: > 100 })
+        return Results.BadRequest("The name can have at most 100 characters.");
+    db.RenamePlainChat(id, string.IsNullOrEmpty(title) ? null : title);
+    PushPlainChatChanged(db, registry, id, chat.MemberDeviceIds, except: deviceId);
+    return Results.NoContent();
+});
+
+// Leaving (the target is one of the caller's own devices) is always allowed; removing someone else needs the founder or an Admin/Modifier.
+app.MapDelete("/plain-chats/{id:guid}/members/{memberDeviceId:guid}", (Guid id, Guid memberDeviceId, HttpRequest request, RelayDatabase db, ConnectionRegistry registry) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId))
+        return Results.Unauthorized();
+
+    var mine = db.GetPersonDevices(deviceId);
+    if (db.GetPlainChat(id) is not { } chat || !chat.MemberDeviceIds.Any(mine.Contains))
+        return Results.NotFound();
+
+    var target = db.GetPersonDevices(memberDeviceId);
+    var removing = chat.MemberDeviceIds.Where(target.Contains).ToList();
+    if (removing.Count == 0)
+        return Results.NotFound();
+    if (!target.Overlaps(mine) && (!chat.IsGroup || !CanManagePlainChat(db, chat, deviceId, mine)))
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+    db.RemovePlainChatMembers(id, removing);
+    // Everyone who was in the chat (the removed person included) refreshes their list.
+    PushPlainChatChanged(db, registry, id, chat.MemberDeviceIds, except: deviceId);
+    return Results.NoContent();
+});
+
 app.Map("/ws", async (HttpContext context, RelayDatabase db, ConnectionRegistry registry) =>
 {
     if (!context.WebSockets.IsWebSocketRequest)
@@ -2067,9 +2811,12 @@ static bool IsStrictRateLimitedPath(string path) =>
     path.Equals("/register", StringComparison.OrdinalIgnoreCase)
     || path.Equals("/self-register", StringComparison.OrdinalIgnoreCase)
     || path.StartsWith("/activation/", StringComparison.OrdinalIgnoreCase)
+    || path.StartsWith("/join/", StringComparison.OrdinalIgnoreCase)
+    || path.StartsWith("/invitations/", StringComparison.OrdinalIgnoreCase)
     || path.StartsWith("/onboarding/pickup/", StringComparison.OrdinalIgnoreCase)
     || path.StartsWith("/download/onboarding/", StringComparison.OrdinalIgnoreCase)
     || path.StartsWith("/identity-backup/", StringComparison.OrdinalIgnoreCase)
+    || path.StartsWith("/chat-history/", StringComparison.OrdinalIgnoreCase)
     || path.Equals("/download/windows/delta", StringComparison.OrdinalIgnoreCase);
 
 /// <summary>A bare file name only — never a path, no traversal (shared by the ops-file upload/download routes).</summary>
@@ -2100,6 +2847,65 @@ static async Task WriteFileAtomicAsync(string path, Func<Stream, Task> write)
 
 /// <summary>Admin or Modifier (device_policy role 0/1) — the gate for notice-board posts, the Opicentrum boards, room-status options and CMS editor assignment.</summary>
 static bool IsAdminOrModifier(RelayDatabase db, Guid deviceId) => db.GetDevicePolicy(deviceId)?.Role is 0 or 1;
+
+/// <summary>A plain group is managed by the founder's person (any of their devices) or an Admin/Modifier.</summary>
+static bool CanManagePlainChat(RelayDatabase db, PlainChatRecord chat, Guid deviceId, IReadOnlySet<Guid> callerDevices)
+    => callerDevices.Contains(chat.CreatedByDeviceId) || IsAdminOrModifier(db, deviceId);
+
+static List<PlainChatPersonDto> AddablePlainChatPeople(RelayDatabase db, PlainChatRecord chat, Guid callerDeviceId)
+{
+    var taken = new HashSet<Guid>(db.GetPersonDevices(callerDeviceId));
+    foreach (var member in chat.MemberDeviceIds)
+        foreach (var memberDevice in db.GetPersonDevices(member))
+            taken.Add(memberDevice);
+
+    var seen = new HashSet<Guid>();
+    var people = new List<PlainChatPersonDto>();
+    foreach (var candidate in db.GetDirectoryMembers(callerDeviceId))
+    {
+        if (taken.Contains(candidate.DeviceId) || seen.Contains(candidate.DeviceId)) continue;
+        var personDevices = db.GetPersonDevices(candidate.DeviceId);
+        foreach (var sibling in personDevices) seen.Add(sibling);
+        people.Add(new PlainChatPersonDto(candidate.DeviceId, candidate.DisplayName, personDevices.ToList()));
+    }
+    return people;
+}
+
+/// <summary>Tells every connected device of every listed member (except <paramref name="except"/>) a plain chat changed — fire-and-forget; a missed push only means that device sees it on its next open/poll.</summary>
+static void PushPlainChatChanged(RelayDatabase db, ConnectionRegistry registry, Guid chatId, IEnumerable<Guid> memberDeviceIds, Guid except)
+{
+    var targets = new HashSet<Guid>();
+    foreach (var member in memberDeviceIds)
+        foreach (var memberDevice in db.GetPersonDevices(member))
+            targets.Add(memberDevice);
+    targets.Remove(except);
+    var frameJson = RelayProtocol.Serialize(new WireFrame { Type = "plain-chat-changed", PlainChatId = chatId });
+    _ = Task.Run(async () =>
+    {
+        foreach (var target in targets)
+            await registry.TrySendAsync(target, frameJson);
+    });
+}
+
+static PlainMessageDto ToPlainMessageDto(PlainMessageRecord message, IReadOnlyDictionary<Guid, string> names, IReadOnlySet<Guid> callerDevices) =>
+    new(message.Seq, message.Id, message.SenderDeviceId, names.GetValueOrDefault(message.SenderDeviceId, "?"), message.Body, message.CreatedAtUtc, callerDevices.Contains(message.SenderDeviceId),
+        message.AttachmentId, message.AttachmentName, message.AttachmentSize);
+
+static PlainChatDto BuildPlainChatDto(RelayDatabase db, PlainChatRecord chat, IReadOnlySet<Guid> callerDevices)
+{
+    var names = db.GetDeviceDisplayNames(chat.MemberDeviceIds);
+    var others = chat.MemberDeviceIds.Where(m => !callerDevices.Contains(m)).Select(m => names.GetValueOrDefault(m, "?")).ToList();
+    var title = !string.IsNullOrWhiteSpace(chat.Title) ? chat.Title : others.Count > 0 ? string.Join(", ", others) : "Já";
+    var last = db.GetLastPlainMessage(chat.Id);
+    var lastSender = last is null ? null : db.GetDeviceDisplayNames([last.SenderDeviceId]).GetValueOrDefault(last.SenderDeviceId);
+    // Every device of the other members' persons: the app tells "the same person" from an encrypted contact by device id.
+    var otherDevices = new HashSet<Guid>();
+    foreach (var member in chat.MemberDeviceIds.Where(m => !callerDevices.Contains(m)))
+        foreach (var device in db.GetPersonDevices(member))
+            if (!callerDevices.Contains(device)) otherDevices.Add(device);
+    return new PlainChatDto(chat.Id, title, chat.IsGroup, chat.MemberDeviceIds.Count, last?.Body, lastSender, last?.CreatedAtUtc, last?.Seq ?? 0,
+        last is not null && callerDevices.Contains(last.SenderDeviceId), otherDevices.ToList());
+}
 
 /// <summary>Creating/deleting library branches and moving teaching materials (2026-11-18): Admin, Modifier, Redaktor — the app's own RoleAccessPolicy.</summary>
 static bool CanManageLibraryStructure(RelayDatabase db, Guid deviceId) =>
@@ -2228,6 +3034,99 @@ static bool TryGetDeviceAuth(HttpRequest request, RelayDatabase db, out Guid dev
 }
 
 /// <summary>Plain, dependency-free HTML — no static-file middleware/Razor set up in this minimal-API project, and this is one small page, so an inline string is the simplest honest option.</summary>
+/// <summary>
+/// The page behind an invitation link/QR (2026-11-21). One screen, one job: get the right build onto this device and
+/// hand the invitation to the app. Android gets the APK + an "open in SecureApp" button (secureapp://join/&lt;token&gt;)
+/// and a copy-the-invitation fallback; Windows gets the no-admin installer first; an iPhone/Mac is told plainly
+/// that there is no build yet instead of a dead download button. An expired/used link says so (served as HTTP 410).
+/// </summary>
+static string JoinPageHtml(PersonInviteRecord? invite, string token, string userAgent, bool androidAvailable, bool windowsAvailable, bool noAdminAvailable)
+{
+    string Enc(string value) => System.Net.WebUtility.HtmlEncode(value);
+    const string style = """
+        body { font-family: system-ui, sans-serif; max-width: 560px; margin: 40px auto; padding: 0 20px; line-height: 1.5; color: #1a1a1a; }
+        h1 { font-size: 22px; } h2 { font-size: 17px; margin-top: 28px; }
+        .btn { display: inline-block; background: #14688A; color: #fff; text-decoration: none; padding: 12px 20px; border-radius: 8px; font-weight: 600; margin: 8px 8px 8px 0; border: 0; font-size: 16px; cursor: pointer; }
+        .btn.secondary { background: #e6eef2; color: #14688A; }
+        .muted { color: #666; font-size: 14px; }
+        .box { background: #f3f6f8; border-radius: 8px; padding: 10px 12px; word-break: break-all; font-family: ui-monospace, monospace; font-size: 13px; }
+        ol { padding-left: 20px; } li { margin-bottom: 8px; }
+        """;
+
+    if (invite is null)
+    {
+        return $$"""
+            <!doctype html><html lang="cs"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+            <title>SecureApp — pozvánka</title><style>{{style}}</style></head><body>
+            <h1>Tahle pozvánka už neplatí</h1>
+            <p>Pozvánku už někdo použil, nebo jí vypršela platnost. Požádejte prosím toho, kdo vás zval, o novou.</p>
+            </body></html>
+            """;
+    }
+
+    var ua = userAgent ?? string.Empty;
+    var isAndroid = ua.Contains("Android", StringComparison.OrdinalIgnoreCase);
+    var isApple = ua.Contains("iPhone", StringComparison.OrdinalIgnoreCase) || ua.Contains("iPad", StringComparison.OrdinalIgnoreCase) || ua.Contains("Macintosh", StringComparison.OrdinalIgnoreCase);
+    var isWindows = !isAndroid && ua.Contains("Windows", StringComparison.OrdinalIgnoreCase);
+    var name = Enc(invite.DisplayName);
+    var tokenEnc = Enc(token);
+
+    var androidBlock = !androidAvailable ? "" : $$"""
+        <h2>Telefon s Androidem</h2>
+        <ol>
+            <li>Stáhněte appku: <a class="btn" href="/download/android">Stáhnout SecureApp pro Android</a></li>
+            <li>Otevřete stažený soubor a potvrďte instalaci (telefon se může zeptat, jestli povolit instalaci z tohoto zdroje — povolte).</li>
+            <li>Vraťte se sem a klepněte: <a class="btn" href="secureapp://join/{{tokenEnc}}">Otevřít v SecureApp</a></li>
+        </ol>
+        <p class="muted">Když se appka po klepnutí neotevře, otevřete ji ručně a v ní klepněte na „Mám pozvánku“ — pozvánka je zkopírovaná tlačítkem níže.</p>
+        """;
+
+    var windowsInstallStep = noAdminAvailable
+        ? "<li>Stáhněte a spusťte instalátor (nepotřebuje práva správce): <a class=\"btn\" href=\"/download/ops/install-no-admin.bat\">Stáhnout instalátor</a></li>"
+        : "<li>Stáhněte a rozbalte appku: <a class=\"btn\" href=\"/download/windows\">Stáhnout SecureApp pro Windows</a> a spusťte SecureApp.Presentation.exe.</li>";
+    var windowsBlock = !(windowsAvailable || noAdminAvailable) ? "" : $$"""
+        <h2>Počítač s Windows</h2>
+        <ol>
+            {{windowsInstallStep}}
+            <li>V appce vyberte „Mám pozvánku“ a vložte zkopírovanou pozvánku (tlačítko níže).</li>
+        </ol>
+        """;
+
+    var appleBlock = !isApple ? "" : """
+        <h2>iPhone / Mac</h2>
+        <p>Pro iPhone a Mac zatím appku neumíme nabídnout. Otevřete prosím tuto pozvánku na telefonu s Androidem nebo na počítači s Windows.</p>
+        """;
+
+    // The device-matching block goes first; the others stay below for the case where the person opens the link on
+    // a different device than the one they will install on.
+    var ordered = isAndroid ? androidBlock + windowsBlock + appleBlock
+        : isWindows ? windowsBlock + androidBlock + appleBlock
+        : appleBlock + androidBlock + windowsBlock;
+
+    return $$"""
+        <!doctype html><html lang="cs"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>SecureApp — pozvánka</title><style>{{style}}</style></head><body>
+        <h1>Vítejte v SecureApp, {{name}}</h1>
+        <p>Dostali jste pozvánku do aplikace pro dokumenty, chat a Logbook oddělení ARIM. Po instalaci stačí zadat heslo k účtu — nikdo vás nemusí schvalovat.</p>
+        {{ordered}}
+        <h2>Vaše pozvánka</h2>
+        <p class="muted">Pro vložení do appky (jen jednou, platí pro vaši e-mailovou adresu).</p>
+        <div class="box" id="inv"></div>
+        <button class="btn secondary" id="copy" type="button">Zkopírovat pozvánku</button>
+        <script>
+            var link = location.origin + '/join/{{tokenEnc}}';
+            document.getElementById('inv').textContent = link;
+            document.getElementById('copy').onclick = function () {
+                var done = function () { document.getElementById('copy').textContent = 'Zkopírováno ✓'; };
+                if (navigator.clipboard && window.isSecureContext) { navigator.clipboard.writeText(link).then(done); }
+                else { var r = document.createRange(); r.selectNodeContents(document.getElementById('inv')); var s = getSelection(); s.removeAllRanges(); s.addRange(r); try { document.execCommand('copy'); done(); } catch (e) {} }
+            };
+        </script>
+        <p class="muted">Prohlížeč může při otevření této stránky hlásit nezabezpečené připojení — server používá vlastní certifikát. Je to v pořádku, pokračujte.</p>
+        </body></html>
+        """;
+}
+
 static string DownloadPageHtml(bool androidAvailable, string? androidSize, bool windowsAvailable, string? windowsSize, bool onboardingAvailable, bool noAdminAvailable)
 {
     var androidSection = androidAvailable

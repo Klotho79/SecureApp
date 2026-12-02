@@ -28,10 +28,83 @@ public sealed partial class ProfileLoginViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IsCreatingNewProfile { get; set; }
 
+    /// <summary>"Přihlásit se existujícím účtem" (2026-11-21) — a PC with no local profile yet (or a new person on it) must be able to log in to an account that already exists on the relay, not only create a brand-new one.</summary>
+    [ObservableProperty]
+    public partial bool IsLoggingInToExistingAccount { get; set; }
+
+    [ObservableProperty]
+    public partial string ExistingAccountEmailText { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string ExistingAccountPasswordText { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial bool IsCheckingExistingAccount { get; set; }
+
     /// <summary>Drives the existing-profile picker's own visibility — this codebase's established "no converters" convention (a plain inverse bool property, same pattern as e.g. ContactsViewModel.HasNoResults) rather than an IsCreatingNewProfile-inverting converter.</summary>
-    public bool IsSelectingExistingProfile => !IsCreatingNewProfile;
+    public bool IsSelectingExistingProfile => !IsCreatingNewProfile && !IsLoggingInToExistingAccount;
 
     partial void OnIsCreatingNewProfileChanged(bool value) => OnPropertyChanged(nameof(IsSelectingExistingProfile));
+
+    partial void OnIsLoggingInToExistingAccountChanged(bool value) => OnPropertyChanged(nameof(IsSelectingExistingProfile));
+
+    [RelayCommand]
+    private void ShowExistingAccountLogin()
+    {
+        IsLoggingInToExistingAccount = true;
+        ErrorText = null;
+    }
+
+    [RelayCommand]
+    private void CancelExistingAccountLogin()
+    {
+        IsLoggingInToExistingAccount = false;
+        ExistingAccountPasswordText = string.Empty;
+        ErrorText = null;
+    }
+
+    /// <summary>
+    /// Proves the e-mail + backup password against the relay FIRST (so a typo is reported here, not after a
+    /// restart into an empty profile), then creates this PC's local profile for the account and restarts into it
+    /// carrying the credentials in the child's environment — that process restores the account's identity and
+    /// requests activation (instant for an already-known e-mail, see the relay's POST /activation/request).
+    /// The same password also becomes this PC's local profile password.
+    /// </summary>
+    [RelayCommand]
+    private async Task LogInToExistingAccountAsync()
+    {
+        var email = ExistingAccountEmailText.Trim();
+        var password = ExistingAccountPasswordText;
+        if (!IsPlausibleEmail(email) || password.Length == 0)
+        {
+            ErrorText = "Zadejte e-mail a heslo svého účtu.";
+            return;
+        }
+
+        IsCheckingExistingAccount = true;
+        ErrorText = null;
+        try
+        {
+            var displayName = await Identity.IdentityBackupService.VerifyRelayBackupAsync(new Uri(Transport.RelayDefaults.DefaultEndpoint), email, password);
+
+            if (Profiles.Any(p => string.Equals(p.Name, displayName, StringComparison.OrdinalIgnoreCase)))
+            {
+                ErrorText = $"Účet „{displayName}“ už na tomhle PC je — vyberte ho v seznamu profilů.";
+                return;
+            }
+
+            var profile = ProfileRegistry.Create(displayName, password, email: email);
+            ActiveProfile.SetActiveAndRestart(profile, (email, password, RestoreExisting: true));
+        }
+        catch (Exception ex)
+        {
+            ErrorText = ex is InvalidOperationException ? ex.Message : $"Přihlášení se nezdařilo: {Transport.RelayHttp.DescribeException(ex)}";
+        }
+        finally
+        {
+            IsCheckingExistingAccount = false;
+        }
+    }
 
     /// <summary>Registration (2026-10-26): the profile is named "Jméno Příjmení"; the e-mail lets an admin find the new member and grant a role / a document to write.</summary>
     [ObservableProperty]
@@ -42,6 +115,59 @@ public sealed partial class ProfileLoginViewModel : ObservableObject
 
     [ObservableProperty]
     public partial string NewEmailText { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Invitation link (2026-11-21, "jednoduché předání appky a vytvoření účtu"): pasting it fills in the name and e-mail the
+    /// admin invited, so the person only chooses a password — and the first launch is then approved on the spot. Optional;
+    /// without it registration works as before (an admin approves a genuinely new e-mail).
+    /// </summary>
+    [ObservableProperty]
+    public partial string InviteLinkText { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string? InviteInfoText { get; set; }
+
+    public bool HasInviteInfo => !string.IsNullOrEmpty(InviteInfoText);
+
+    partial void OnInviteInfoTextChanged(string? value) => OnPropertyChanged(nameof(HasInviteInfo));
+
+    /// <summary>The token of an invitation the relay confirmed is valid; sent along on the first launch.</summary>
+    private string? _inviteToken;
+
+    partial void OnInviteLinkTextChanged(string value)
+    {
+        if (!string.IsNullOrWhiteSpace(value) && Invitations.PersonInviteLink.TryParseToken(value, out var token) && token != _inviteToken)
+            _ = ApplyInviteAsync(token);
+    }
+
+    private async Task ApplyInviteAsync(string token)
+    {
+        ErrorText = null;
+        try
+        {
+            var info = await Invitations.PersonInvitePublicLookup.PeekAsync(token);
+            if (info is null)
+            {
+                _inviteToken = null;
+                InviteInfoText = null;
+                ErrorText = "Tahle pozvánka už neplatí (už byla použitá, nebo vypršela). Požádejte o novou.";
+                return;
+            }
+
+            _inviteToken = token;
+            NewEmailText = info.Email;
+            // "Jana Nováková" -> first/last name, only where the person has not typed anything yet.
+            var name = info.DisplayName.Trim();
+            var split = name.LastIndexOf(' ');
+            if (string.IsNullOrWhiteSpace(NewFirstNameText)) NewFirstNameText = split > 0 ? name[..split].Trim() : name;
+            if (string.IsNullOrWhiteSpace(NewLastNameText) && split > 0) NewLastNameText = name[(split + 1)..].Trim();
+            InviteInfoText = $"Pozvánka pro {info.DisplayName} je platná. Stačí zvolit heslo účtu.";
+        }
+        catch (Exception ex)
+        {
+            ErrorText = ex is InvalidOperationException ? ex.Message : $"Pozvánku se nepodařilo ověřit: {Transport.RelayHttp.DescribeException(ex)}";
+        }
+    }
 
     [ObservableProperty]
     public partial string NewPasswordText { get; set; } = string.Empty;
@@ -74,6 +200,9 @@ public sealed partial class ProfileLoginViewModel : ObservableObject
         NewEmailText = string.Empty;
         NewPasswordText = string.Empty;
         NewPasswordConfirmText = string.Empty;
+        InviteLinkText = string.Empty;
+        InviteInfoText = null;
+        _inviteToken = null;
         ErrorText = null;
     }
 
@@ -117,9 +246,11 @@ public sealed partial class ProfileLoginViewModel : ObservableObject
             ErrorText = "Profil s tímto jménem už existuje.";
             return;
         }
-        if (NewPasswordText.Length < 4)
+        // 2026-11-21: this password is also the ACCOUNT password the automatic identity backup is encrypted with (and
+        // part of its public lookup key), so it has the backup's own 8-character floor, not the old local-gate 4.
+        if (NewPasswordText.Length < Identity.AccountBackupState.MinimumPasswordLength)
         {
-            ErrorText = "Heslo musí mít alespoň 4 znaky.";
+            ErrorText = $"Heslo účtu musí mít alespoň {Identity.AccountBackupState.MinimumPasswordLength} znaků — chrání zálohu účtu, díky které se přihlásíte na jiném zařízení.";
             return;
         }
         if (NewPasswordText != NewPasswordConfirmText)
@@ -129,7 +260,7 @@ public sealed partial class ProfileLoginViewModel : ObservableObject
         }
 
         var profile = ProfileRegistry.Create(name, NewPasswordText, firstName, lastName, email);
-        ActiveProfile.SetActiveAndRestart(profile);
+        ActiveProfile.SetActiveAndRestart(profile, (email, NewPasswordText, RestoreExisting: false), _inviteToken);
     }
 
     private static bool IsPlausibleEmail(string email)

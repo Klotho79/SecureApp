@@ -21,6 +21,7 @@ public partial class SettingsPage : ContentPage
         base.OnAppearing();
         // Sent here by an Opicentrum action for missing credentials (OpicentrumCredentialsRequest): the section is
         // switched to before the load, the cursor goes to the username once the section has been laid out.
+        _viewModel.ApplyPendingWelcomeIntent(); // came from the Nástěnka welcome card (not activated yet)
         if (_viewModel.ApplyPendingOpicentrumCredentialsRequest())
             Dispatcher.DispatchDelayed(TimeSpan.FromMilliseconds(400), () => OpicentrumUsernameEntry.Focus());
         _viewModel.LoadCommand.Execute(null);
@@ -99,6 +100,26 @@ public partial class SettingsPage : ContentPage
     {
         _viewModel.RefreshBackgroundRunStatus();
         _viewModel.RefreshTunnelStatus();
+    }
+
+    /// <summary>"Zrušit" on a waiting invitation — asks first (the link stops working for good).</summary>
+    private async void OnRevokeInviteClicked(object? sender, EventArgs e)
+    {
+        if (sender is not BindableObject { BindingContext: OpenInviteItem item }) return;
+        if (!await DisplayAlertAsync("Zrušit pozvánku?", $"Odkaz pro {item.Invite.DisplayName} přestane fungovat.", "Zrušit pozvánku", "Ponechat")) return;
+        _viewModel.RevokeInviteCommand.Execute(item);
+    }
+
+    private void OnReinviteRemovedClicked(object? sender, EventArgs e)
+    {
+        if (sender is BindableObject { BindingContext: RemovedMemberItem item })
+            _viewModel.ReinviteRemovedMemberCommand.Execute(item);
+    }
+
+    private void OnForgetRemovedClicked(object? sender, EventArgs e)
+    {
+        if (sender is BindableObject { BindingContext: RemovedMemberItem item })
+            _viewModel.ForgetRemovedMemberCommand.Execute(item);
     }
 
     protected override void OnDisappearing()

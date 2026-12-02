@@ -36,6 +36,28 @@ public sealed partial class NotificationsViewModel : ObservableObject
     private readonly ICurrentUserService _currentUserService;
     private readonly RolePreviewService _rolePreviewService;
     private readonly IRoomStatusService _roomStatusService;
+    private readonly INoticeService _noticeService;
+
+    /// <summary>How many current Oznámení came in since this device last opened them; the Nástěnka button is highlighted while it is above 0.</summary>
+    [ObservableProperty]
+    public partial int NoticeUnreadCount { get; set; }
+
+    public bool HasUnreadNotices => NoticeUnreadCount > 0;
+
+    public string NoticesButtonText => NoticeUnreadCount > 0 ? $"📢 Oznámení · nová {NoticeUnreadCount}" : "📢 Oznámení";
+
+    partial void OnNoticeUnreadCountChanged(int value)
+    {
+        OnPropertyChanged(nameof(HasUnreadNotices));
+        OnPropertyChanged(nameof(NoticesButtonText));
+    }
+
+    /// <summary>Asks the archive (cached for a minute) what is unopened. Never blocks the dashboard and never shows an error — offline just leaves the button as it was.</summary>
+    private async Task RefreshNoticeUnreadAsync()
+    {
+        var count = await NoticeUnreadTracker.GetUnreadCountAsync(_noticeService);
+        if (count >= 0) NoticeUnreadCount = count;
+    }
 
     [ObservableProperty]
     public partial ObservableCollection<NotificationSectionGroup> Sections { get; set; }
@@ -82,8 +104,10 @@ public sealed partial class NotificationsViewModel : ObservableObject
         IWorkAssignmentRepository workAssignmentRepository,
         ICurrentUserService currentUserService,
         RolePreviewService rolePreviewService,
-        IRoomStatusService roomStatusService)
+        IRoomStatusService roomStatusService,
+        INoticeService noticeService)
     {
+        _noticeService = noticeService ?? throw new ArgumentNullException(nameof(noticeService));
         _notificationRepository = notificationRepository ?? throw new ArgumentNullException(nameof(notificationRepository));
         _chatSessionRepository = chatSessionRepository ?? throw new ArgumentNullException(nameof(chatSessionRepository));
         _groupChatRepository = groupChatRepository ?? throw new ArgumentNullException(nameof(groupChatRepository));
@@ -117,6 +141,7 @@ public sealed partial class NotificationsViewModel : ObservableObject
     private async Task LoadAsync()
     {
         IsLoading = true;
+        _ = RefreshNoticeUnreadAsync();
         try
         {
             var counts = await _notificationRepository.GetCountsAsync();

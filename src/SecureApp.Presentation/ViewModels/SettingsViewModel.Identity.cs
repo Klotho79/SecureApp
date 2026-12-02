@@ -83,7 +83,10 @@ public sealed partial class SettingsViewModel
         try
         {
             var path = await _identityBackupService.BackupAsync(IdentityBackupEmailText.Trim(), IdentityBackupPassphraseText);
-            IdentityBackupStatusText = $"Hotovo — soubor uložte mimo appku (nabídlo se sdílení), a zapamatujte si e-mail a heslo pro obnovu. Soubor: {path}";
+            var inDownloads = !path.StartsWith(FileSystem.CacheDirectory, StringComparison.OrdinalIgnoreCase);
+            IdentityBackupStatusText = inDownloads
+                ? $"Hotovo — záloha je uložená ve složce Stažené: {path}. Zapamatujte si e-mail a heslo pro obnovu."
+                : $"Hotovo — soubor uložte mimo appku (nabídlo se sdílení) a zapamatujte si e-mail a heslo pro obnovu. Soubor: {path}";
             IdentityBackupPassphraseText = string.Empty;
             IdentityBackupPassphraseConfirmText = string.Empty;
         }
@@ -116,6 +119,9 @@ public sealed partial class SettingsViewModel
         try
         {
             await _identityBackupService.RestoreFromRelayAsync(endpoint, RestoreEmailText.Trim(), RestorePassphraseText);
+            // The backup this identity came from is on the relay already — no automatic backup (and no new password) needed.
+            await Identity.AccountBackupState.MarkDoneAsync(AccountVault, RestoreEmailText.Trim());
+            _pendingAccountProof = Identity.IdentityBackupService.ComputeLookupKey(RestoreEmailText.Trim(), RestorePassphraseText);
             await AfterIdentityRestoredAsync(RestoreEmailText.Trim());
         }
         catch (Exception ex)
@@ -149,6 +155,8 @@ public sealed partial class SettingsViewModel
             await stream.CopyToAsync(buffer);
 
             await _identityBackupService.RestoreFromFileAsync(buffer.ToArray(), RestorePassphraseText);
+            if (!string.IsNullOrWhiteSpace(RestoreEmailText))
+                _pendingAccountProof = Identity.IdentityBackupService.ComputeLookupKey(RestoreEmailText.Trim(), RestorePassphraseText);
             await AfterIdentityRestoredAsync(RestoreEmailText.Trim());
         }
         catch (Exception ex)

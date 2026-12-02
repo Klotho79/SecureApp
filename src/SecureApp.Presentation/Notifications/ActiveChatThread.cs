@@ -19,7 +19,36 @@ public static class ActiveChatThread
     private static Guid? _chatSessionId;
     private static Guid? _groupChatId;
     private static string? _peerKeyHex;
+    private static Guid? _plainChatId;
     private static bool _isAppInForeground = true;
+
+    /// <summary>An UNENCRYPTED chat (2026-11-21, relay-side id) is on screen — same "seen messages stop nagging" rule as the other kinds.</summary>
+    public static void EnterPlain(Guid plainChatId)
+    {
+        if (plainChatId == Guid.Empty) return;
+        lock (Gate)
+        {
+            _chatSessionId = null;
+            _groupChatId = null;
+            _peerKeyHex = null;
+            _plainChatId = plainChatId;
+        }
+        _ = MarkActiveThreadReadAsync();
+    }
+
+    public static void LeavePlain(Guid plainChatId)
+    {
+        lock (Gate)
+        {
+            if (_plainChatId == plainChatId) _plainChatId = null;
+        }
+    }
+
+    /// <summary>True when the user is looking at this exact unencrypted chat right now (app in the foreground).</summary>
+    public static bool IsPlainOpen(Guid plainChatId)
+    {
+        lock (Gate) return _isAppInForeground && _plainChatId == plainChatId;
+    }
 
     public static void EnterDirect(Guid chatSessionId)
     {
@@ -29,6 +58,7 @@ public static class ActiveChatThread
             _chatSessionId = chatSessionId;
             _groupChatId = null;
             _peerKeyHex = null;
+            _plainChatId = null;
         }
         _ = MarkActiveThreadReadAsync();
     }
@@ -41,6 +71,7 @@ public static class ActiveChatThread
             _chatSessionId = null;
             _groupChatId = groupChatId;
             _peerKeyHex = null;
+            _plainChatId = null;
         }
         _ = MarkActiveThreadReadAsync();
     }
@@ -91,14 +122,15 @@ public static class ActiveChatThread
     {
         try
         {
-            Guid? chatSessionId, groupChatId;
+            Guid? chatSessionId, groupChatId, plainChatId;
             lock (Gate)
             {
                 if (!_isAppInForeground) return;
                 chatSessionId = _chatSessionId;
                 groupChatId = _groupChatId;
+                plainChatId = _plainChatId;
             }
-            if (chatSessionId is null && groupChatId is null) return;
+            if (chatSessionId is null && groupChatId is null && plainChatId is null) return;
 
             var services = IPlatformApplication.Current?.Services;
             if (services is null) return;
@@ -107,7 +139,11 @@ public static class ActiveChatThread
             var native = scope.ServiceProvider.GetService<INativeNotificationService>();
 
             IReadOnlyList<Guid> readIds;
-            if (groupChatId is { } groupId)
+            if (plainChatId is { } plainId)
+            {
+                readIds = await notifications.MarkPlainChatReadAsync(plainId);
+            }
+            else if (groupChatId is { } groupId)
             {
                 readIds = await notifications.MarkThreadReadAsync([], groupId);
             }

@@ -81,6 +81,9 @@ public sealed class WebSocketMessageTransport : IMessageTransport, IAsyncDisposa
     public Func<string, Task>? PairingInviteProcessor { get; set; }
     public event EventHandler<string>? GroupInviteReceived;
     public event EventHandler<string>? BoardChanged;
+    public event EventHandler<Guid>? PlainChatChanged;
+    public event EventHandler? AnnouncementsChanged;
+    public event EventHandler? DutyChanged;
     public event EventHandler<TransportConnectionState>? ConnectionStateChanged;
 
     public WebSocketMessageTransport(ISecureVaultKeyStore vault, IServiceScopeFactory scopeFactory)
@@ -116,7 +119,7 @@ public sealed class WebSocketMessageTransport : IMessageTransport, IAsyncDisposa
         await transportSettings.SaveAsync(configuration, ct);
     }
 
-    public async Task<Guid> RequestActivationAsync(Uri endpoint, string displayName, string email, CancellationToken ct = default)
+    public async Task<Guid> RequestActivationAsync(Uri endpoint, string displayName, string email, string? inviteToken = null, string? accountProof = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
@@ -130,7 +133,7 @@ public sealed class WebSocketMessageTransport : IMessageTransport, IAsyncDisposa
         var requestUri = new Uri(ToHttpUri(endpoint), "activation/request");
         using var response = await _httpClient.PostAsJsonAsync(
             requestUri,
-            new { DisplayName = displayName, Email = email, KeyFingerprint = fingerprint, AppBuildSecret },
+            new { DisplayName = displayName, Email = email, KeyFingerprint = fingerprint, AppBuildSecret, InviteToken = string.IsNullOrWhiteSpace(inviteToken) ? null : inviteToken.Trim(), AccountProof = string.IsNullOrWhiteSpace(accountProof) ? null : accountProof },
             HttpJsonOptions,
             ct);
         response.EnsureSuccessStatusCode();
@@ -526,6 +529,18 @@ public sealed class WebSocketMessageTransport : IMessageTransport, IAsyncDisposa
         else if (frame is { Type: "board-changed", Board: { } board })
         {
             BoardChanged?.Invoke(this, board);
+        }
+        else if (frame is { Type: "plain-chat-changed", PlainChatId: { } plainChatId })
+        {
+            PlainChatChanged?.Invoke(this, plainChatId);
+        }
+        else if (frame is { Type: "announcements-changed" })
+        {
+            AnnouncementsChanged?.Invoke(this, EventArgs.Empty);
+        }
+        else if (frame is { Type: "duty-changed" })
+        {
+            DutyChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 

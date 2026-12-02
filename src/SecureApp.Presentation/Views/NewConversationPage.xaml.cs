@@ -2,11 +2,11 @@ using SecureApp.Presentation.ViewModels;
 
 namespace SecureApp.Presentation.Views;
 
-public partial class NewGroupPage : ContentPage
+public partial class NewConversationPage : ContentPage
 {
-    private readonly NewGroupViewModel _viewModel;
+    private readonly NewConversationViewModel _viewModel;
 
-    public NewGroupPage(NewGroupViewModel viewModel)
+    public NewConversationPage(NewConversationViewModel viewModel)
     {
         InitializeComponent();
         BindingContext = _viewModel = viewModel;
@@ -15,6 +15,6 @@ public partial class NewGroupPage : ContentPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
-        _viewModel.LoadMembersCommand.Execute(null);
+        _viewModel.LoadCommand.Execute(null);
     }
 }

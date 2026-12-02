@@ -65,6 +65,7 @@ public static class DependencyInjection
         services.AddScoped<ITransportSettingsRepository, TransportSettingsRepository>();
         services.AddScoped<IRatchetService, RatchetService>();
         services.AddScoped<IMessagingService, MessagingService>();
+        services.AddScoped<IChatHistoryTransfer, ChatHistoryTransfer>();
 
         // Logbook (2026-09-09) — checklists + an admin-managed procedure catalog + per-entry log.
         services.AddScoped<ILogbookChecklistRepository, LogbookChecklistRepository>();

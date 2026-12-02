@@ -28,9 +28,18 @@ public sealed partial class ChatListViewModel : ObservableObject
     private readonly ITransportSettingsRepository _transportSettingsRepository;
     private readonly ICurrentUserService _currentUserService;
     private readonly IContactDirectoryService _contactDirectoryService;
+    private readonly IPlainChatService _plainChatService;
+    private readonly IRemoteConfigService _remoteConfig;
 
     [ObservableProperty]
     public partial ObservableCollection<ChatSessionItem> Sessions { get; set; }
+
+    /// <summary>Unencrypted chats (2026-11-21) — server-stored, so they are fetched from the relay after the local lists are already shown (see <see cref="RefreshPlainChatsAsync"/>); shown in their own "🔓 Nešifrované" section.</summary>
+    [ObservableProperty]
+    public partial ObservableCollection<PlainChatListItem> PlainChats { get; set; }
+
+    [ObservableProperty]
+    public partial bool HasPlainChats { get; set; }
 
     /// <summary>Group chats (2026-09-07) — listed separately from 1:1 <see cref="Sessions"/> rather than merged into one collection, so each keeps its own simple, already-tested item template (a group needs no peer-relay-device concept the way a 1:1 row does, and a 1:1 row needs no member count).</summary>
     [ObservableProperty]
@@ -85,8 +94,13 @@ public sealed partial class ChatListViewModel : ObservableObject
         IMessageTransport messageTransport,
         ITransportSettingsRepository transportSettingsRepository,
         ICurrentUserService currentUserService,
-        IContactDirectoryService contactDirectoryService)
+        IContactDirectoryService contactDirectoryService,
+        IPlainChatService plainChatService,
+        IRemoteConfigService remoteConfig)
     {
+        _plainChatService = plainChatService ?? throw new ArgumentNullException(nameof(plainChatService));
+        _remoteConfig = remoteConfig ?? throw new ArgumentNullException(nameof(remoteConfig));
+        PlainChats = [];
         _sessionRepository = sessionRepository ?? throw new ArgumentNullException(nameof(sessionRepository));
         _groupChatRepository = groupChatRepository ?? throw new ArgumentNullException(nameof(groupChatRepository));
         _messageRepository = messageRepository ?? throw new ArgumentNullException(nameof(messageRepository));
@@ -113,8 +127,44 @@ public sealed partial class ChatListViewModel : ObservableObject
     [RelayCommand]
     private async Task LoadAsync()
     {
-        await BuildListsAsync(DirectoryNameResolver.LastKnown);
-        _ = RefreshNamesInBackgroundAsync();
+        _ = UpdateCanWriteNoticesAsync();
+
+        // PC/Mac have no encrypted identity (see ChatPlatform) — only the unencrypted chats are loaded there.
+        if (ChatPlatform.IsEncryptedChatSupported)
+        {
+            await BuildListsAsync(DirectoryNameResolver.LastKnown);
+            _ = RefreshNamesInBackgroundAsync();
+        }
+
+        _ = RefreshPlainChatsAsync();
+    }
+
+    /// <summary>
+    /// Fetches the unencrypted chats from the relay (2026-11-21). Best-effort: an unreachable relay or a failed call keeps
+    /// whatever list is already shown. Honours the relay's <c>plain_chat_enabled</c> remote-config flag — off hides the
+    /// section. Public so the page can re-run it when the relay pushes "plain-chat-changed".
+    /// </summary>
+    public async Task RefreshPlainChatsAsync()
+    {
+        try
+        {
+            if (!await _remoteConfig.GetFlagAsync("plain_chat_enabled", defaultValue: true))
+            {
+                PlainChats = [];
+            }
+            else
+            {
+                var chats = await _plainChatService.ListChatsAsync();
+                PlainChats = new ObservableCollection<PlainChatListItem>(chats.Select(PlainChatListItem.From));
+            }
+
+            HasPlainChats = PlainChats.Count > 0;
+            RebuildConversations();
+        }
+        catch
+        {
+            // Best-effort — the encrypted lists are unaffected and the last plain list stays on screen.
+        }
     }
 
     /// <summary>Pull-to-refresh (user-initiated) — this one DOES show the refresh spinner while it fetches fresh names from the relay.</summary>
@@ -124,8 +174,13 @@ public sealed partial class ChatListViewModel : ObservableObject
         IsRefreshing = true;
         try
         {
-            var names = await DirectoryNameResolver.BuildAsync(_contactDirectoryService);
-            await BuildListsAsync(names.Count > 0 ? names : DirectoryNameResolver.LastKnown);
+            if (ChatPlatform.IsEncryptedChatSupported)
+            {
+                var names = await DirectoryNameResolver.BuildAsync(_contactDirectoryService);
+                await BuildListsAsync(names.Count > 0 ? names : DirectoryNameResolver.LastKnown);
+            }
+
+            await RefreshPlainChatsAsync();
         }
         finally
         {
@@ -166,7 +221,10 @@ public sealed partial class ChatListViewModel : ObservableObject
             var isUnavailable = directoryNames.Count > 0 && !DirectoryNameResolver.IsActive(directoryNames, s.PeerIdentityPublicKey);
             return new ChatSessionItem(s.Id, name, s.State, DescribeLastActivity(s), ComputeInitials(name), isUnavailable,
                 DirectoryNameResolver.ResolveFormalName(s.PeerIdentityPublicKey),
-                isUnavailable ? DirectoryNameResolver.DescribeInactivity(s.PeerIdentityPublicKey) : null);
+                isUnavailable ? DirectoryNameResolver.DescribeInactivity(s.PeerIdentityPublicKey) : null, s.PeerRelayDeviceId)
+            {
+                LastActivityUtc = s.LastRatchetedAtUtc ?? s.CreatedAtUtc,
+            };
         }
 
         // 2.3 (2026-09-14): archived chats/groups are moved OUT of the main list into a separate,
@@ -174,10 +232,9 @@ public sealed partial class ChatListViewModel : ObservableObject
         Sessions = new ObservableCollection<ChatSessionItem>(
             oneSessionPerPeer.Where(s => !archived.Contains(s.Id))
                 .OrderByDescending(s => s.LastRatchetedAtUtc ?? s.CreatedAtUtc).Select(ToSessionItem));
-        IsEmpty = Sessions.Count == 0;
 
         var groups = await _groupChatRepository.GetAllAsync();
-        GroupChatListItem ToGroupItem(GroupChat g) => new(g.Id, g.Name, ComputeInitials(g.Name));
+        GroupChatListItem ToGroupItem(GroupChat g) => new(g.Id, g.Name, ComputeInitials(g.Name), g.ModifiedAtUtc);
 
         Groups = new ObservableCollection<GroupChatListItem>(
             groups.Where(g => !archived.Contains(g.Id)).OrderByDescending(g => g.ModifiedAtUtc).Select(ToGroupItem));
@@ -191,6 +248,41 @@ public sealed partial class ChatListViewModel : ObservableObject
             groups.Where(g => archived.Contains(g.Id)).OrderByDescending(g => g.ModifiedAtUtc).Select(ToGroupItem));
         ArchivedCount = ArchivedSessions.Count + ArchivedGroups.Count;
         HasArchivedChats = ArchivedCount > 0;
+
+        RebuildConversations();
+    }
+
+    /// <summary>The merged list the page shows (2026-11-21) — see <see cref="ConversationRowItem"/>.</summary>
+    [ObservableProperty]
+    public partial ObservableCollection<ConversationRowItem> Conversations { get; set; } = [];
+
+    /// <summary>
+    /// Merges the encrypted 1:1 sessions, encrypted groups and unencrypted chats into one row per person / group, newest
+    /// first. A person's encrypted session and unencrypted 1:1 meet by the peer's relay DEVICE id (2026-11-28 — the relay
+    /// now names every device of the person on the other side, so two people with the same name no longer collide). Only
+    /// when that is not known (an older relay, or a session without a relay device) the old display-name match is used.
+    /// </summary>
+    private void RebuildConversations()
+    {
+        var rows = new List<ConversationRowItem>();
+        var plainOneToOne = PlainChats.Where(c => !c.IsGroup).ToList();
+
+        foreach (var session in Sessions)
+        {
+            var plain = session.PeerRelayDeviceId is { } peerDevice && plainOneToOne.Any(c => c.KnowsOtherDevices)
+                ? plainOneToOne.FirstOrDefault(c => c.HasOtherDevice(peerDevice))
+                : plainOneToOne.FirstOrDefault(c =>
+                    ConversationRowItem.SameName(c.Title, session.PeerDisplayName) || ConversationRowItem.SameName(c.Title, session.FormalName));
+            if (plain is not null) plainOneToOne.Remove(plain);
+            rows.Add(new ConversationRowItem(session, null, plain));
+        }
+
+        rows.AddRange(plainOneToOne.Select(p => new ConversationRowItem(null, null, p)));
+        rows.AddRange(Groups.Select(g => new ConversationRowItem(null, g, null)));
+        rows.AddRange(PlainChats.Where(c => c.IsGroup).Select(p => new ConversationRowItem(null, null, p)));
+
+        Conversations = new ObservableCollection<ConversationRowItem>(rows.OrderByDescending(r => r.LastActivityUtc));
+        IsEmpty = Conversations.Count == 0;
     }
 
     /// <summary>Fetches current names from the relay AFTER the list is already shown, and rebuilds only if they differ — same no-flicker pattern as the chat threads.</summary>
@@ -353,9 +445,10 @@ public sealed partial class ChatListViewModel : ObservableObject
 /// </summary>
 public sealed partial class ChatSessionItem : ObservableObject
 {
-    public ChatSessionItem(Guid id, string peerDisplayName, ChatSessionState state, string lastActivityText, string initials, bool isUnavailable = false, string? formalName = null, string? unavailableText = null)
+    public ChatSessionItem(Guid id, string peerDisplayName, ChatSessionState state, string lastActivityText, string initials, bool isUnavailable = false, string? formalName = null, string? unavailableText = null, Guid? peerRelayDeviceId = null)
     {
         UnavailableText = unavailableText;
+        PeerRelayDeviceId = peerRelayDeviceId;
         Id = id;
         PeerDisplayName = peerDisplayName;
         State = state;
@@ -368,6 +461,9 @@ public sealed partial class ChatSessionItem : ObservableObject
     }
 
     public Guid Id { get; }
+
+    /// <summary>The peer's relay device (2026-11-28) — lets the merged list recognise the same person in an unencrypted chat by device id instead of by name. Null for an old session without one.</summary>
+    public Guid? PeerRelayDeviceId { get; }
     public string PeerDisplayName { get; }
     public ChatSessionState State { get; }
     public string LastActivityText { get; }
@@ -377,6 +473,9 @@ public sealed partial class ChatSessionItem : ObservableObject
     public string? UnavailableText { get; }
     public string? FormalName { get; }
 
+    /// <summary>Most recent activity (ratchet or creation) — orders this chat in the merged list.</summary>
+    public DateTimeOffset LastActivityUtc { get; init; }
+
     [ObservableProperty]
     public partial string ShownName { get; set; }
 
@@ -384,4 +483,4 @@ public sealed partial class ChatSessionItem : ObservableObject
     public void RevealFormalName(bool reveal) => ShownName = reveal && FormalName is not null ? FormalName : PeerDisplayName;
 }
 
-public sealed record GroupChatListItem(Guid Id, string Name, string Initials);
+public sealed record GroupChatListItem(Guid Id, string Name, string Initials, DateTimeOffset ModifiedUtc = default);

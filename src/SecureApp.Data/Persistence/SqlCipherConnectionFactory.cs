@@ -20,7 +20,7 @@ public sealed class SqlCipherConnectionFactory : ISecureDatabaseConnectionFactor
 {
     private const string DatabaseKeyVaultName = "sqlcipher:database-key";
     private const int DatabaseKeySizeBytes = 32; // 256-bit, used as a raw SQLCipher key (not a passphrase put through PBKDF2)
-    private const int CurrentSchemaVersion = 18;
+    private const int CurrentSchemaVersion = 19;
 
     private readonly DataStorageOptions _options;
     private readonly ISecureVaultKeyStore _vault;
@@ -162,6 +162,9 @@ public sealed class SqlCipherConnectionFactory : ISecureDatabaseConnectionFactor
 
         if (schemaVersion < 18)
             await ApplyV18SchemaAsync(connection);
+
+        if (schemaVersion < 19)
+            await ApplyV19SchemaAsync(connection);
 
         await connection.ExecuteAsync($"PRAGMA user_version = {CurrentSchemaVersion}");
     }
@@ -635,6 +638,15 @@ public sealed class SqlCipherConnectionFactory : ISecureDatabaseConnectionFactor
     {
         await connection.ExecuteAsync("CREATE INDEX IF NOT EXISTS ix_messages_origin_message_id ON messages(origin_message_id)");
         await connection.ExecuteAsync("CREATE INDEX IF NOT EXISTS ix_messages_group_message_id ON messages(group_message_id)");
+    }
+
+    /// <summary>
+    /// Unencrypted chat (2026-11-21): a Notification Hub row can point at a relay-side plain chat, which has no local
+    /// session/group row to hang off. Additive nullable column — an existing database just gains it, nothing to backfill.
+    /// </summary>
+    private static async Task ApplyV19SchemaAsync(SQLiteAsyncConnection connection)
+    {
+        await connection.ExecuteAsync("ALTER TABLE notifications ADD COLUMN related_plain_chat_id TEXT NULL");
     }
 
     /// <summary>

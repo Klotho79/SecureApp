@@ -33,6 +33,18 @@ public interface IRelayAdminService
     /// <summary>Deregisters a device entirely — deletes its credential, its directory entry, and purges its stuck outbox queue (see <c>RelayDatabase.DeregisterDevice</c>'s own remarks). Idempotent: deregistering an already-gone device is not an error.</summary>
     Task DeregisterDeviceAsync(Uri endpoint, string adminSecret, Guid deviceId, CancellationToken ct = default);
 
+    /// <summary>Who was removed from the community, newest first (2026-11-23) — from the admin's own device, no admin secret. Feeds "Pozvat znovu".</summary>
+    Task<IReadOnlyList<RemovedMember>> GetRemovedMembersAsync(Uri endpoint, CancellationToken ct = default);
+
+    /// <summary>Takes a person off the removed list (invited again, or no longer relevant).</summary>
+    Task ForgetRemovedMemberAsync(Uri endpoint, long removedMemberId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Deletes the password-protected backups (identity and encrypted-chat history) that devices of <paramref name="email"/> made, for
+    /// a member who lost the password. Returns how many were removed. Destructive — needs the admin secret.
+    /// </summary>
+    Task<int> ResetAccountBackupsAsync(Uri endpoint, string adminSecret, string email, CancellationToken ct = default);
+
     /// <summary>The newest lines of one device's uploaded app log (2026-09-26) — <paramref name="kind"/> is "errors" or "metrics"; oldest-first.</summary>
     Task<IReadOnlyList<string>> GetDeviceAppLogAsync(Uri endpoint, string adminSecret, Guid deviceId, string kind, int limit = 300, CancellationToken ct = default);
 

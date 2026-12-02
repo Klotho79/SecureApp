@@ -39,6 +39,8 @@ public sealed partial class SettingsViewModel
     public bool IsSystemSettingsTab => SettingsTab == 1;
     public bool IsAdminSettingsTab => SettingsTab == 2;
 
+    // 2026-11-22: Opicentrum and PICC are sub-tabs of Uživatel (UserSubTab 3 / 4), not a main tab —
+    // main tabs are Uživatel (0) / Zařízení (1, the old "Systém") / Admin (2).
     partial void OnSettingsTabChanged(int value)
     {
         OnPropertyChanged(nameof(IsUserSettingsTab));
@@ -65,6 +67,8 @@ public sealed partial class SettingsViewModel
     public bool IsUserAccountSubTab => UserSubTab == 0;
     public bool IsUserAppearanceSubTab => UserSubTab == 1;
     public bool IsUserVisibilitySubTab => UserSubTab == 2;
+    public bool IsUserOpicentrumSubTab => UserSubTab == 3;
+    public bool IsUserPiccSubTab => UserSubTab == 4;
     // Nástěnka (former index 3) removed 2026-10-13 — its only content, the board composer, moved to
     // the new Redakce tab (RedakceViewModel), consolidated there with the sál-status-options admin
     // card that used to live inline on Nástěnka. User's own ask: "vsechny modifikace upravy a
@@ -75,6 +79,8 @@ public sealed partial class SettingsViewModel
         OnPropertyChanged(nameof(IsUserAccountSubTab));
         OnPropertyChanged(nameof(IsUserAppearanceSubTab));
         OnPropertyChanged(nameof(IsUserVisibilitySubTab));
+        OnPropertyChanged(nameof(IsUserOpicentrumSubTab));
+        OnPropertyChanged(nameof(IsUserPiccSubTab));
     }
 
     [RelayCommand]
@@ -89,7 +95,7 @@ public sealed partial class SettingsViewModel
 
     public bool IsSystemConnectionSubTab => SystemSubTab == 0;
     public bool IsSystemIdentitySubTab => SystemSubTab == 1;
-    public bool IsSystemOpicentrumSubTab => SystemSubTab == 2;
+    // Indices 2 (Opicentrum) and 6 (PICC) moved to UserSubTab 3/4 on 2026-11-22.
     // Rozpis (index 3) removed 2026-10-12 — its only content, "Barvy typů rozpisu", moved to
     // Uživatel/Vzhled (user's own ask: a per-device appearance setting belongs there, not under
     // Systém). Every sub-tab after it shifted down by one; renumber here AND in SettingsPage.xaml's
@@ -97,17 +103,14 @@ public sealed partial class SettingsViewModel
     public bool IsSystemUpdateSubTab => SystemSubTab == 3;
     public bool IsSystemLibrarySubTab => SystemSubTab == 4;
     public bool IsSystemDiagnosticsSubTab => SystemSubTab == 5;
-    public bool IsSystemPiccSubTab => SystemSubTab == 6;
 
     partial void OnSystemSubTabChanged(int value)
     {
         OnPropertyChanged(nameof(IsSystemConnectionSubTab));
         OnPropertyChanged(nameof(IsSystemIdentitySubTab));
-        OnPropertyChanged(nameof(IsSystemOpicentrumSubTab));
         OnPropertyChanged(nameof(IsSystemUpdateSubTab));
         OnPropertyChanged(nameof(IsSystemLibrarySubTab));
         OnPropertyChanged(nameof(IsSystemDiagnosticsSubTab));
-        OnPropertyChanged(nameof(IsSystemPiccSubTab));
     }
 
     [RelayCommand]
@@ -130,9 +133,13 @@ public sealed partial class SettingsViewModel
     public bool IsAdminDeploySubTab => AdminSubTab == 3;
     public bool IsAdminAiSubTab => AdminSubTab == 4;
     public bool IsAdminNewMemberSubTab => AdminSubTab == 5;
+    // 2026-11-29: "Zprávy" — the full-screen system message to all members (see SettingsViewModel.SystemMessages).
+    public bool IsAdminMessagesSubTab => AdminSubTab == 6;
 
     partial void OnAdminSubTabChanged(int value)
     {
+        OnPropertyChanged(nameof(IsAdminMessagesSubTab));
+        if (value == 6) _ = LoadSystemMessagesAsync();
         OnPropertyChanged(nameof(IsAdminDebugSubTab));
         OnPropertyChanged(nameof(IsAdminLogsSubTab));
         OnPropertyChanged(nameof(IsAdminMembersSubTab));

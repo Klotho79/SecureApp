@@ -21,6 +21,8 @@ public sealed partial class NotificationDetailViewModel : ObservableObject, IQue
     private Guid _notificationId;
     private Guid? _relatedChatSessionId;
     private Guid? _relatedGroupChatId;
+    private Guid? _relatedPlainChatId;
+    private bool _plainChatIsGroup;
     private bool _hasRelatedLibraryFile;
 
     [ObservableProperty]
@@ -106,9 +108,11 @@ public sealed partial class NotificationDetailViewModel : ObservableObject, IQue
 
             _relatedChatSessionId = notification.RelatedChatSessionId;
             _relatedGroupChatId = notification.RelatedGroupChatId;
+            _relatedPlainChatId = notification.RelatedPlainChatId;
+            _plainChatIsGroup = notification.Category == NotificationCategory.Group;
             _hasRelatedLibraryFile = notification.RelatedLibraryFileId is not null;
             _isSchedule = notification.Category == NotificationCategory.Schedule;
-            HasRelated = _relatedChatSessionId is not null || _relatedGroupChatId is not null || _hasRelatedLibraryFile || _isSchedule;
+            HasRelated = _relatedChatSessionId is not null || _relatedGroupChatId is not null || _relatedPlainChatId is not null || _hasRelatedLibraryFile || _isSchedule;
         }
         catch (Exception ex)
         {
@@ -159,7 +163,9 @@ public sealed partial class NotificationDetailViewModel : ObservableObject, IQue
     [RelayCommand]
     private void OpenRelated()
     {
-        if (_relatedGroupChatId is { } groupChatId)
+        if (_relatedPlainChatId is { } plainChatId)
+            RequestNavigate?.Invoke($"PlainChatPage?chatId={plainChatId}&group={_plainChatIsGroup}&title={Uri.EscapeDataString(Title)}");
+        else if (_relatedGroupChatId is { } groupChatId)
             RequestNavigate?.Invoke($"GroupChatPage?groupChatId={groupChatId}");
         else if (_relatedChatSessionId is { } chatSessionId)
             RequestNavigate?.Invoke($"ChatPage?chatSessionId={chatSessionId}");

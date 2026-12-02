@@ -39,7 +39,17 @@ public interface IMessageTransport
     /// (<c>TransportEndpointConfiguration.SetPendingActivationRequest</c>) so a relaunch mid-flight
     /// can resume polling instead of losing track of it.
     /// </summary>
-    Task<Guid> RequestActivationAsync(Uri endpoint, string displayName, string email, CancellationToken ct = default);
+    /// <remarks>
+    /// <paramref name="inviteToken"/> (2026-11-21, person invitations — <see cref="IPersonInviteService"/>): the token from an
+    /// admin's invitation link. A token issued for exactly this e-mail makes the relay approve the request on the spot;
+    /// null (every older caller) keeps the previous behaviour. A relay that predates invitations simply ignores the field.
+    /// <para>
+    /// <paramref name="accountProof"/> (2026-11-22, Verze B): proof that the caller knows the account password — what the relay
+    /// needs before it approves a further device of an already-known e-mail without an admin. Null leaves such a request
+    /// pending for an admin. Older relays ignore it.
+    /// </para>
+    /// </remarks>
+    Task<Guid> RequestActivationAsync(Uri endpoint, string displayName, string email, string? inviteToken = null, string? accountProof = null, CancellationToken ct = default);
 
     /// <summary>
     /// Checks one activation request's status. On <see cref="ActivationRequestStatus.Approved"/>,
@@ -119,6 +129,15 @@ public interface IMessageTransport
 
     /// <summary>Raised when the relay reports that a shared Opicentrum board snapshot ("roster" or "volno") was replaced by another device (2026-10-24) — the name only; the subscriber re-fetches the snapshot itself.</summary>
     event EventHandler<string>? BoardChanged;
+
+    /// <summary>Raised when the relay reports a new message in an unencrypted chat (2026-11-21) — the chat id only; the subscriber re-fetches over HTTP (<see cref="IPlainChatService"/>). Also raised for the sender's other devices.</summary>
+    event EventHandler<Guid>? PlainChatChanged;
+
+    /// <summary>Raised when the relay says an admin published an announcement (2026-11-28) — no payload; the subscriber re-fetches <see cref="IAnnouncementService.GetPendingAsync"/>. Older clients ignore the unknown frame type.</summary>
+    event EventHandler? AnnouncementsChanged;
+
+    /// <summary>Raised when the relay says the duty roster ("Kalendář služeb") changed (2026-12-02) — no payload; the subscriber re-fetches over HTTP. Older clients ignore the unknown frame type.</summary>
+    event EventHandler? DutyChanged;
 
     event EventHandler<TransportConnectionState>? ConnectionStateChanged;
 }

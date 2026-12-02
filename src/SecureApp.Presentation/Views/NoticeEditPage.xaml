@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentPage
+    x:Class="SecureApp.Presentation.Views.NoticeEditPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:vm="clr-namespace:SecureApp.Presentation.ViewModels"
+    x:DataType="vm:NoticeEditViewModel"
+    Title="{Binding PageTitle}">
+
+    <!-- Write or edit one notice (Admin/Modifier). The heading is the title bar ("Nové oznámení" / "Upravit oznámení"), not a second line in the page. -->
+    <ScrollView>
+        <VerticalStackLayout Padding="16" Spacing="10">
+            <Label Text="{Binding StatusText}" IsVisible="{Binding HasStatus}" FontSize="10.5" LineBreakMode="WordWrap"
+                   TextColor="{AppThemeBinding Light={StaticResource Danger}, Dark={StaticResource DangerDark}}" />
+
+            <Entry Placeholder="Nadpis (např. Výpadek léku XY)" Text="{Binding TitleText}" MaxLength="120" />
+            <Editor Placeholder="Text oznámení" Text="{Binding BodyText}" AutoSize="TextChanges" MinimumHeightRequest="140" MaxLength="4000" />
+
+            <Label Text="Zařadit do" FontSize="10.5" TextColor="Gray" />
+            <Picker ItemsSource="{Binding SectionChoices}" SelectedIndex="{Binding SectionIndex}" />
+
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                <Switch Grid.Column="0" IsToggled="{Binding Important}" VerticalOptions="Center" />
+                <Label Grid.Column="1" Text="❗ Důležité — zvýrazní se všem nahoře v seznamu" FontSize="11" LineBreakMode="WordWrap" VerticalOptions="Center" />
+            </Grid>
+
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                <Switch Grid.Column="0" IsToggled="{Binding HasExpiry}" VerticalOptions="Center" />
+                <Label Grid.Column="1" Text="Má platnost — po jejím skončení zmizí z aktuálních, ale dá se dohledat (hledáním nebo „I prošlá“)" FontSize="11" LineBreakMode="WordWrap" VerticalOptions="Center" />
+            </Grid>
+            <VerticalStackLayout Spacing="6" IsVisible="{Binding HasExpiry}">
+                <Label Text="Platí do (včetně tohoto dne)" FontSize="10.5" TextColor="Gray" />
+                <DatePicker Date="{Binding ExpiryDate}" MinimumDate="{x:Static vm:NoticeEditViewModel.MinExpiryDate}" />
+                <FlexLayout Wrap="Wrap">
+                    <Button Text="1 den" Style="{StaticResource SubTabButton}" Command="{Binding SetValidityCommand}" CommandParameter="1" />
+                    <Button Text="1 týden" Style="{StaticResource SubTabButton}" Command="{Binding SetValidityCommand}" CommandParameter="7" />
+                    <Button Text="1 měsíc" Style="{StaticResource SubTabButton}" Command="{Binding SetValidityCommand}" CommandParameter="30" />
+                </FlexLayout>
+            </VerticalStackLayout>
+
+            <Button Text="Uložit" Command="{Binding SaveCommand}" IsEnabled="{Binding CanSave}" Margin="0,8,0,0" />
+            <Button Text="Smazat oznámení" Style="{StaticResource SecondaryButton}" IsVisible="{Binding IsExisting}" IsEnabled="{Binding CanSave}" Clicked="OnDeleteClicked" />
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

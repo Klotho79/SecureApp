@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8" ?>
+﻿<?xml version="1.0" encoding="UTF-8" ?>
 <ContentPage
     x:Class="SecureApp.Presentation.Views.SettingsPage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
@@ -18,8 +18,9 @@
                  the user found cluttered. Grouped into Uživatel / Systém / Admin, one shown at a time
                  (SettingsTab). The selected tab's button is highlighted via a DataTrigger on the
                  matching derived bool — converter-free. The Admin tab button only shows for admins. -->
-            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="6">
-                <Button Grid.Column="0" Text="Uživatel" Style="{StaticResource SecondaryButton}" Command="{Binding SelectSettingsTabCommand}" CommandParameter="0">
+            <!-- 2026-11-22 restructure: Uživatel (incl. account password + backup, Opicentrum, PICC) / Zařízení (the old Systém) / Admin. -->
+            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="4">
+                <Button Grid.Column="0" Text="Uživatel" Style="{StaticResource MainTabButton}" Command="{Binding SelectSettingsTabCommand}" CommandParameter="0">
                     <Button.Triggers>
                         <DataTrigger TargetType="Button" Binding="{Binding IsUserSettingsTab}" Value="True">
                             <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
@@ -27,7 +28,7 @@
                         </DataTrigger>
                     </Button.Triggers>
                 </Button>
-                <Button Grid.Column="1" Text="Systém" Style="{StaticResource SecondaryButton}" Command="{Binding SelectSettingsTabCommand}" CommandParameter="1">
+                <Button Grid.Column="1" Text="Zařízení" Style="{StaticResource MainTabButton}" Command="{Binding SelectSettingsTabCommand}" CommandParameter="1">
                     <Button.Triggers>
                         <DataTrigger TargetType="Button" Binding="{Binding IsSystemSettingsTab}" Value="True">
                             <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
@@ -35,7 +36,7 @@
                         </DataTrigger>
                     </Button.Triggers>
                 </Button>
-                <Button Grid.Column="2" Text="Admin" IsVisible="{Binding IsAdmin}" Style="{StaticResource SecondaryButton}" Command="{Binding SelectSettingsTabCommand}" CommandParameter="2">
+                <Button Grid.Column="2" Text="Admin" IsVisible="{Binding IsAdmin}" Style="{StaticResource MainTabButton}" Command="{Binding SelectSettingsTabCommand}" CommandParameter="2">
                     <Button.Triggers>
                         <DataTrigger TargetType="Button" Binding="{Binding IsAdminSettingsTab}" Value="True">
                             <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
@@ -69,6 +70,23 @@
                     <Button Text="Zobrazení" Style="{StaticResource SubTabButton}" Command="{Binding SelectUserSubTabCommand}" CommandParameter="2">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsUserVisibilitySubTab}" Value="True">
+                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="TextColor" Value="{StaticResource White}" />
+                            </DataTrigger>
+                        </Button.Triggers>
+                    </Button>
+                    <!-- 2026-11-22, user's ask: Opicentrum (+ PICC for the PICC team) is a sub-tab of Uživatel, not a main tab. -->
+                    <Button Text="Opicentrum" Style="{StaticResource SubTabButton}" Command="{Binding SelectUserSubTabCommand}" CommandParameter="3">
+                        <Button.Triggers>
+                            <DataTrigger TargetType="Button" Binding="{Binding IsUserOpicentrumSubTab}" Value="True">
+                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="TextColor" Value="{StaticResource White}" />
+                            </DataTrigger>
+                        </Button.Triggers>
+                    </Button>
+                    <Button Text="PICC" Style="{StaticResource SubTabButton}" IsVisible="{Binding IsPiccTeam}" Command="{Binding SelectUserSubTabCommand}" CommandParameter="4">
+                        <Button.Triggers>
+                            <DataTrigger TargetType="Button" Binding="{Binding IsUserPiccSubTab}" Value="True">
                                 <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
                                 <Setter Property="TextColor" Value="{StaticResource White}" />
                             </DataTrigger>
@@ -116,6 +134,90 @@
                         <Label Text="{Binding ArimReconciliationStatusText}" IsVisible="{Binding HasArimReconciliationStatus}" FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
                     </VerticalStackLayout>
                 </Border>
+                <Border Style="{StaticResource CardBorder}">
+                    <VerticalStackLayout Spacing="8">
+                        <!-- 2026-11-22, user's ask: the account password lives with the account (was in Zařízení → Připojení / Záloha účtu). -->
+                        <Label Text="Heslo a záloha účtu" Style="{StaticResource SectionHeader}" Margin="0" />
+                        <Label Text="Záloha se dělá sama — nic zálohovat nemusíte. Na novém zařízení nebo po ztrátě telefonu stačí zadat svůj e-mail a heslo účtu (Nástěnka → Mám účet z jiného zařízení) a appka vás obnoví jako stejnou osobu." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
+                        <Label Text="Záloha účtu je v pořádku." FontSize="9.5" IsVisible="{Binding HasAutomaticBackup}" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+
+                        <!-- Verze B: history of the encrypted chats (phones only). Sealed with a key from the account password; the relay cannot read it. -->
+                        <VerticalStackLayout Spacing="6" IsVisible="{Binding IsChatHistoryBackupSupported}">
+                            <Label Text="Historie šifrovaných chatů se zálohuje zašifrovaně na server a obnoví se na novém telefonu po přihlášení e-mailem a heslem účtu. Když heslo ztratíte, historie je nenávratně pryč — nikdo ji nedokáže obnovit." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
+                            <Button Text="Zálohovat historii chatů teď" Command="{Binding BackupChatHistoryNowCommand}" IsEnabled="{Binding CanBackupChatHistory}" />
+                            <controls:DelayedActivityIndicator IsBusy="{Binding IsBackingUpChatHistory}" HorizontalOptions="Center" />
+                            <Label Text="{Binding ChatHistoryStatusText}" IsVisible="{Binding HasChatHistoryStatus}" FontSize="9.5" LineBreakMode="WordWrap" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                        </VerticalStackLayout>
+
+                        <!-- Verze B: a further device of this account is let in without an admin only against this password, and only for backups made while signed in with the current app — setting the password again re-ties an older backup. -->
+                        <VerticalStackLayout Spacing="8" IsVisible="{Binding HasAutomaticBackup}">
+                            <Label Text="Změnit heslo účtu ▸" FontAttributes="Bold" FontSize="10.5">
+                                <Label.Triggers>
+                                    <DataTrigger TargetType="Label" Binding="{Binding IsChangePasswordExpanded}" Value="True">
+                                        <Setter Property="Text" Value="Změnit heslo účtu ▾" />
+                                    </DataTrigger>
+                                </Label.Triggers>
+                                <Label.GestureRecognizers>
+                                    <TapGestureRecognizer Command="{Binding ToggleChangePasswordCommand}" />
+                                </Label.GestureRecognizers>
+                            </Label>
+                            <VerticalStackLayout Spacing="8" IsVisible="{Binding IsChangePasswordExpanded}">
+                                <Label Text="Heslo se použije pro přihlášení na dalších zařízeních; už připojená zařízení zůstanou přihlášená. Pokud účet vznikl před touto verzí, nastavte heslo jednou i tady (může být stejné) — jinak se další zařízení nepřipojí samo a počká na schválení správcem." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
+                                <Entry Text="{Binding AccountPasswordText}" Placeholder="Nové heslo účtu (min. 8 znaků)" IsPassword="True" />
+                                <Entry Text="{Binding AccountPasswordConfirmText}" Placeholder="Nové heslo účtu znovu" IsPassword="True" />
+                                <Button Text="Uložit heslo účtu" Command="{Binding SaveAccountPasswordCommand}" />
+                                <Label Text="{Binding AccountPasswordStatusText}" IsVisible="{Binding HasAccountPasswordStatus}" FontSize="9.5" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" LineBreakMode="WordWrap" />
+                            </VerticalStackLayout>
+                        </VerticalStackLayout>
+
+                        <!-- One-time card for a device registered before the automatic account backup existed. -->
+                        <VerticalStackLayout Spacing="8" IsVisible="{Binding IsAccountBackupMissing}">
+                            <Label Text="Záloha účtu zatím není — zvolte heslo účtu. Díky němu se s e-mailem přihlásíte na jiném zařízení a po ztrátě telefonu o účet nepřijdete." FontSize="9.5" TextColor="{AppThemeBinding Light={StaticResource Danger}, Dark={StaticResource DangerDark}}" LineBreakMode="WordWrap" />
+                            <Entry Text="{Binding AccountPasswordText}" Placeholder="Heslo účtu (min. 8 znaků)" IsPassword="True" />
+                            <Entry Text="{Binding AccountPasswordConfirmText}" Placeholder="Heslo účtu znovu" IsPassword="True" />
+                            <Button Text="Uložit heslo účtu" Command="{Binding SaveAccountPasswordCommand}" />
+                            <Label Text="{Binding AccountPasswordStatusText}" IsVisible="{Binding HasAccountPasswordStatus}" FontSize="9.5" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" LineBreakMode="WordWrap" />
+                        </VerticalStackLayout>
+                        <Label Text="Ruční záloha a obnova (pokročilé) ▸" FontAttributes="Bold" FontSize="10.5" Margin="0,6,0,0">
+                            <Label.Triggers>
+                                <DataTrigger TargetType="Label" Binding="{Binding IsManualBackupExpanded}" Value="True">
+                                    <Setter Property="Text" Value="Ruční záloha a obnova (pokročilé) ▾" />
+                                </DataTrigger>
+                            </Label.Triggers>
+                            <Label.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding ToggleManualBackupCommand}" />
+                            </Label.GestureRecognizers>
+                        </Label>
+                    </VerticalStackLayout>
+                </Border>
+
+                <VerticalStackLayout Spacing="12" IsVisible="{Binding IsManualBackupExpanded}">
+                <Border Style="{StaticResource CardBorder}" IsVisible="{Binding IsRegistered}">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Záloha identity" Style="{StaticResource SectionHeader}" Margin="0" />
+                        <Label Text="Zálohuje jen to, čím vás appka pozná (historie šifrovaných chatů se zálohuje zvlášť, heslem účtu — viz výše). Po ztrátě/smazání appky umožní obnovit STEJNOU identitu místo založení nové." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
+                        <Entry Text="{Binding IdentityBackupEmailText}" Placeholder="E-mail (klíč k záloze na relay serveru)" Keyboard="Email" />
+                        <Entry Text="{Binding IdentityBackupPassphraseText}" Placeholder="Heslo zálohy (min. 8 znaků)" IsPassword="True" />
+                        <Entry Text="{Binding IdentityBackupPassphraseConfirmText}" Placeholder="Heslo znovu" IsPassword="True" />
+                        <Button Text="Zálohovat identitu" Command="{Binding BackupIdentityCommand}" IsEnabled="{Binding CanBackupIdentity}" />
+                        <controls:DelayedActivityIndicator IsBusy="{Binding IsBackingUpIdentity}" HorizontalOptions="Center" />
+                        <Label Text="{Binding IdentityBackupStatusText}" IsVisible="{Binding HasIdentityBackupStatus}" FontSize="9.5" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" LineBreakMode="WordWrap" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <Border Style="{StaticResource CardBorder}" IsVisible="{Binding IsNotRegistered}">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Obnovit identitu ze zálohy" Style="{StaticResource SectionHeader}" Margin="0" />
+                        <Label Text="Máte zálohu z dřívějška (stejný e-mail a heslo, co jste zadali při zálohování)? Obnovte identitu PŘED klepnutím na Aktivovat (Zařízení → Připojení) — ostatní vás pak poznají jako stejnou osobu, ne jako nové zařízení." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
+                        <Entry Text="{Binding RestoreEmailText}" Placeholder="E-mail použitý při zálohování" Keyboard="Email" />
+                        <Entry Text="{Binding RestorePassphraseText}" Placeholder="Heslo zálohy" IsPassword="True" />
+                        <Button Text="Obnovit z relay serveru" Command="{Binding RestoreIdentityFromRelayCommand}" IsEnabled="{Binding CanRestoreIdentity}" />
+                        <Button Text="Obnovit ze souboru v telefonu" Style="{StaticResource SecondaryButton}" Command="{Binding RestoreIdentityFromFileCommand}" IsEnabled="{Binding CanRestoreIdentity}" />
+                        <controls:DelayedActivityIndicator IsBusy="{Binding IsRestoringIdentity}" HorizontalOptions="Center" />
+                        <Label Text="{Binding RestoreStatusText}" IsVisible="{Binding HasRestoreStatus}" FontSize="9.5" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" LineBreakMode="WordWrap" />
+                    </VerticalStackLayout>
+                </Border>
+                </VerticalStackLayout>
                 </VerticalStackLayout>
 
                 <VerticalStackLayout Spacing="12" IsVisible="{Binding IsUserAppearanceSubTab}">
@@ -256,160 +358,7 @@
                 </Border>
                 </VerticalStackLayout>
 
-            </VerticalStackLayout>
-
-            <!-- ============================ SYSTÉM ============================ -->
-            <VerticalStackLayout x:Name="SystemTabContent" Spacing="12" IsVisible="{Binding IsSystemSettingsTab}">
-
-                <!-- Sub-tabs (2026-10-11) — see SettingsViewModel.Community's SystemSubTab remarks. -->
-                <FlexLayout Wrap="Wrap">
-                    <Button Text="Připojení" Style="{StaticResource SubTabButton}" Command="{Binding SelectSystemSubTabCommand}" CommandParameter="0">
-                        <Button.Triggers>
-                            <DataTrigger TargetType="Button" Binding="{Binding IsSystemConnectionSubTab}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                <Setter Property="TextColor" Value="{StaticResource White}" />
-                            </DataTrigger>
-                        </Button.Triggers>
-                    </Button>
-                    <Button Text="Identita" Style="{StaticResource SubTabButton}" Command="{Binding SelectSystemSubTabCommand}" CommandParameter="1">
-                        <Button.Triggers>
-                            <DataTrigger TargetType="Button" Binding="{Binding IsSystemIdentitySubTab}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                <Setter Property="TextColor" Value="{StaticResource White}" />
-                            </DataTrigger>
-                        </Button.Triggers>
-                    </Button>
-                    <Button Text="Opicentrum" Style="{StaticResource SubTabButton}" Command="{Binding SelectSystemSubTabCommand}" CommandParameter="2">
-                        <Button.Triggers>
-                            <DataTrigger TargetType="Button" Binding="{Binding IsSystemOpicentrumSubTab}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                <Setter Property="TextColor" Value="{StaticResource White}" />
-                            </DataTrigger>
-                        </Button.Triggers>
-                    </Button>
-                    <Button Text="Aktualizace" Style="{StaticResource SubTabButton}" Command="{Binding SelectSystemSubTabCommand}" CommandParameter="3">
-                        <Button.Triggers>
-                            <DataTrigger TargetType="Button" Binding="{Binding IsSystemUpdateSubTab}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                <Setter Property="TextColor" Value="{StaticResource White}" />
-                            </DataTrigger>
-                        </Button.Triggers>
-                    </Button>
-                    <Button Text="Knihovna" Style="{StaticResource SubTabButton}" Command="{Binding SelectSystemSubTabCommand}" CommandParameter="4">
-                        <Button.Triggers>
-                            <DataTrigger TargetType="Button" Binding="{Binding IsSystemLibrarySubTab}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                <Setter Property="TextColor" Value="{StaticResource White}" />
-                            </DataTrigger>
-                        </Button.Triggers>
-                    </Button>
-                    <Button Text="Diagnostika" Style="{StaticResource SubTabButton}" IsVisible="{Binding IsAdminEffective}" Command="{Binding SelectSystemSubTabCommand}" CommandParameter="5">
-                        <Button.Triggers>
-                            <DataTrigger TargetType="Button" Binding="{Binding IsSystemDiagnosticsSubTab}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                <Setter Property="TextColor" Value="{StaticResource White}" />
-                            </DataTrigger>
-                        </Button.Triggers>
-                    </Button>
-                    <Button Text="PICC" Style="{StaticResource SubTabButton}" IsVisible="{Binding IsPiccTeam}" Command="{Binding SelectSystemSubTabCommand}" CommandParameter="6">
-                        <Button.Triggers>
-                            <DataTrigger TargetType="Button" Binding="{Binding IsSystemPiccSubTab}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                <Setter Property="TextColor" Value="{StaticResource White}" />
-                            </DataTrigger>
-                        </Button.Triggers>
-                    </Button>
-                </FlexLayout>
-
-                <VerticalStackLayout Spacing="12" IsVisible="{Binding IsSystemConnectionSubTab}">
-                <!-- Zprávy na pozadí (2026-09-26) — Android only. -->
-                <Border Style="{StaticResource CardBorder}" IsVisible="{Binding IsBackgroundRunSupported}">
-                    <VerticalStackLayout Spacing="8">
-                        <Label Text="Zprávy na pozadí" Style="{StaticResource SectionHeader}" Margin="0" />
-                        <Label Text="{Binding BackgroundRunStatusText}" FontSize="10" LineBreakMode="WordWrap" />
-                        <Button Text="Nastavit běh na pozadí" Style="{StaticResource SecondaryButton}" HorizontalOptions="Start" Command="{Binding OpenBackgroundRunSettingsCommand}">
-                            <Button.Triggers>
-                                <DataTrigger TargetType="Button" Binding="{Binding IsBackgroundRunAllowed}" Value="True">
-                                    <Setter Property="IsVisible" Value="False" />
-                                </DataTrigger>
-                            </Button.Triggers>
-                        </Button>
-                    </VerticalStackLayout>
-                </Border>
-
-                <Border Style="{StaticResource CardBorder}">
-                    <VerticalStackLayout Spacing="8">
-                        <Label Text="Relay" Style="{StaticResource SectionHeader}" Margin="0" />
-                        <Label Text="{Binding ConnectionStatusText}" FontSize="9.5" TextColor="Gray" />
-                        <Label Text="{Binding RelayErrorMessage}" IsVisible="{Binding HasRelayError}" TextColor="{AppThemeBinding Light={StaticResource Danger}, Dark={StaticResource DangerDark}}" LineBreakMode="WordWrap" />
-
-                        <Entry Text="{Binding RelayEndpointText}" Placeholder="Adresa relay serveru, např. ws://10.8.0.1:8080" />
-
-                        <VerticalStackLayout Spacing="8" IsVisible="{Binding IsNotRegistered}">
-                            <Entry Text="{Binding ActivationEmailText}" Placeholder="Váš e-mail (ideálně pracovní)" Keyboard="Email" />
-                            <Button Text="Aktivovat" Command="{Binding RequestActivationCommand}" IsEnabled="{Binding CanUseRelayControls}" />
-                            <Label Text="{Binding ActivationStatusText}" IsVisible="{Binding HasActivationStatus}" FontSize="9.5" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
-                        </VerticalStackLayout>
-
-                        <Button Text="Připojit" Command="{Binding ConnectToRelayCommand}" IsVisible="{Binding IsNotConnected}" IsEnabled="{Binding CanUseRelayControls}" />
-                        <Button Text="Odpojit" Style="{StaticResource SecondaryButton}" Command="{Binding DisconnectFromRelayCommand}" IsVisible="{Binding IsConnected}" />
-                    </VerticalStackLayout>
-                </Border>
-
-                <!-- Vestavěný tunel (2026-10-31, VPN_EMBED_PLAN.md) — jen status, nic se tu
-                     nenastavuje (appka se konfiguruje sama, admin parametry upravuje přes relay). -->
-                <Border Style="{StaticResource CardBorder}" IsVisible="{Binding IsTunnelSupported}">
-                    <VerticalStackLayout Spacing="8">
-                        <Label Text="Tunel" Style="{StaticResource SectionHeader}" Margin="0" />
-                        <Label Text="{Binding TunnelStatusText}" IsVisible="{Binding HasTunnelStatus}" FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
-                    </VerticalStackLayout>
-                </Border>
-
-                <!-- Profil (2026-10-05, Windows multi-profile login — Profiles.ActiveProfile's own
-                     remarks): this PC is shared by several people, each with their own profile. Only
-                     shown when a profile is actually active (i.e. on Windows, logged in). -->
-                <Border Style="{StaticResource CardBorder}" IsVisible="{Binding HasActiveProfile}">
-                    <VerticalStackLayout Spacing="8">
-                        <Label Text="Profil" Style="{StaticResource SectionHeader}" Margin="0" />
-                        <Label Text="{Binding ActiveProfileNameText}" FontSize="11" />
-                        <Button Text="Odhlásit se" Style="{StaticResource SecondaryButton}" Command="{Binding LogOutCommand}" />
-                    </VerticalStackLayout>
-                </Border>
-                </VerticalStackLayout>
-
-                <VerticalStackLayout Spacing="12" IsVisible="{Binding IsSystemIdentitySubTab}">
-                <!-- Identita: zálohovat/obnovit (2026-09-29, disaster recovery po skutečné ztrátě
-                     identity na S23+ tuhle session) — "Zálohovat" jen když je zařízení zaregistrované
-                     (je co zálohovat), "Obnovit" jen dokud NENÍ (jinak by to přepsalo živou identitu —
-                     IMessagingService.RestoreLocalIdentityAsync to ostatně serverově i tak odmítne). -->
-                <Border Style="{StaticResource CardBorder}" IsVisible="{Binding IsRegistered}">
-                    <VerticalStackLayout Spacing="8">
-                        <Label Text="Záloha identity" Style="{StaticResource SectionHeader}" Margin="0" />
-                        <Label Text="Zálohuje jen to, čím vás appka pozná (ne historii zpráv — ta je end-to-end šifrovaná a existuje jen v tomto telefonu). Po ztrátě/smazání appky umožní obnovit STEJNOU identitu místo založení nové." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
-                        <Entry Text="{Binding IdentityBackupEmailText}" Placeholder="E-mail (klíč k záloze na relay serveru)" Keyboard="Email" />
-                        <Entry Text="{Binding IdentityBackupPassphraseText}" Placeholder="Heslo zálohy (min. 8 znaků)" IsPassword="True" />
-                        <Entry Text="{Binding IdentityBackupPassphraseConfirmText}" Placeholder="Heslo znovu" IsPassword="True" />
-                        <Button Text="Zálohovat identitu" Command="{Binding BackupIdentityCommand}" IsEnabled="{Binding CanBackupIdentity}" />
-                        <controls:DelayedActivityIndicator IsBusy="{Binding IsBackingUpIdentity}" HorizontalOptions="Center" />
-                        <Label Text="{Binding IdentityBackupStatusText}" IsVisible="{Binding HasIdentityBackupStatus}" FontSize="9.5" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" LineBreakMode="WordWrap" />
-                    </VerticalStackLayout>
-                </Border>
-
-                <Border Style="{StaticResource CardBorder}" IsVisible="{Binding IsNotRegistered}">
-                    <VerticalStackLayout Spacing="8">
-                        <Label Text="Obnovit identitu ze zálohy" Style="{StaticResource SectionHeader}" Margin="0" />
-                        <Label Text="Máte zálohu z dřívějška (stejný e-mail a heslo, co jste zadali při zálohování)? Obnovte identitu PŘED klepnutím na Aktivovat výše — ostatní vás pak poznají jako stejnou osobu, ne jako nové zařízení." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
-                        <Entry Text="{Binding RestoreEmailText}" Placeholder="E-mail použitý při zálohování" Keyboard="Email" />
-                        <Entry Text="{Binding RestorePassphraseText}" Placeholder="Heslo zálohy" IsPassword="True" />
-                        <Button Text="Obnovit z relay serveru" Command="{Binding RestoreIdentityFromRelayCommand}" IsEnabled="{Binding CanRestoreIdentity}" />
-                        <Button Text="Obnovit ze souboru v telefonu" Style="{StaticResource SecondaryButton}" Command="{Binding RestoreIdentityFromFileCommand}" IsEnabled="{Binding CanRestoreIdentity}" />
-                        <controls:DelayedActivityIndicator IsBusy="{Binding IsRestoringIdentity}" HorizontalOptions="Center" />
-                        <Label Text="{Binding RestoreStatusText}" IsVisible="{Binding HasRestoreStatus}" FontSize="9.5" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" LineBreakMode="WordWrap" />
-                    </VerticalStackLayout>
-                </Border>
-                </VerticalStackLayout>
-
-                <VerticalStackLayout Spacing="12" IsVisible="{Binding IsSystemOpicentrumSubTab}">
+                <VerticalStackLayout Spacing="12" IsVisible="{Binding IsUserOpicentrumSubTab}">
                 <!-- Opicentrum — third-party login for the ARO staff portal the Rozpis syncs from. -->
                 <Border Style="{StaticResource CardBorder}">
                     <VerticalStackLayout Spacing="8">
@@ -452,6 +401,156 @@
                     </VerticalStackLayout>
                 </Border>
                 </VerticalStackLayout>
+
+                <VerticalStackLayout Spacing="12" IsVisible="{Binding IsUserPiccSubTab}">
+                <!-- PICC rozpis (2026-10-12) — jen pro zařízení s příznakem „PICC tým“ (admin ho nastaví
+                     ve Správa členů). Dnešní lékař je navíc veřejný ve widgetu na Androidu pro
+                     všechny, sestry vidí jen tahle karta. -->
+                <Border Style="{StaticResource CardBorder}">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Rozpis PICC" Style="{StaticResource SectionHeader}" Margin="0" />
+                        <Label Text="Nahrajte xlsx se záložkou „Lékaři“ (datum, lékař, sestry). Dnešní lékař se zobrazí ve widgetu na Androidu všem; sestry vidí jen zařízení s tímto příznakem." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
+                        <Button Text="📤 Nahrát nový rozpis (.xlsx)" Command="{Binding UploadPiccRosterCommand}" IsEnabled="{Binding CanUploadPiccRoster}" />
+                        <controls:DelayedActivityIndicator IsBusy="{Binding IsUploadingPiccRoster}" HorizontalOptions="Center" />
+                        <Label Text="{Binding PiccReportText}" IsVisible="{Binding HasPiccReport}" FontSize="10.5" LineBreakMode="WordWrap" />
+                    </VerticalStackLayout>
+                </Border>
+                </VerticalStackLayout>
+
+            </VerticalStackLayout>
+
+            <!-- ============================ ZAŘÍZENÍ ============================ -->
+            <VerticalStackLayout x:Name="SystemTabContent" Spacing="12" IsVisible="{Binding IsSystemSettingsTab}">
+
+                <!-- Sub-tabs (2026-10-11) — see SettingsViewModel.Community's SystemSubTab remarks. -->
+                <FlexLayout Wrap="Wrap" IsVisible="{Binding IsSystemSettingsTab}">
+                    <Button Text="Připojení" Style="{StaticResource SubTabButton}" Command="{Binding SelectSystemSubTabCommand}" CommandParameter="0">
+                        <Button.Triggers>
+                            <DataTrigger TargetType="Button" Binding="{Binding IsSystemConnectionSubTab}" Value="True">
+                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="TextColor" Value="{StaticResource White}" />
+                            </DataTrigger>
+                        </Button.Triggers>
+                    </Button>
+                    <Button Text="Aktualizace" Style="{StaticResource SubTabButton}" Command="{Binding SelectSystemSubTabCommand}" CommandParameter="3">
+                        <Button.Triggers>
+                            <DataTrigger TargetType="Button" Binding="{Binding IsSystemUpdateSubTab}" Value="True">
+                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="TextColor" Value="{StaticResource White}" />
+                            </DataTrigger>
+                        </Button.Triggers>
+                    </Button>
+                    <Button Text="Knihovna" Style="{StaticResource SubTabButton}" Command="{Binding SelectSystemSubTabCommand}" CommandParameter="4">
+                        <Button.Triggers>
+                            <DataTrigger TargetType="Button" Binding="{Binding IsSystemLibrarySubTab}" Value="True">
+                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="TextColor" Value="{StaticResource White}" />
+                            </DataTrigger>
+                        </Button.Triggers>
+                    </Button>
+                    <Button Text="Diagnostika" Style="{StaticResource SubTabButton}" IsVisible="{Binding IsAdminEffective}" Command="{Binding SelectSystemSubTabCommand}" CommandParameter="5">
+                        <Button.Triggers>
+                            <DataTrigger TargetType="Button" Binding="{Binding IsSystemDiagnosticsSubTab}" Value="True">
+                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="TextColor" Value="{StaticResource White}" />
+                            </DataTrigger>
+                        </Button.Triggers>
+                    </Button>
+                </FlexLayout>
+
+                <VerticalStackLayout Spacing="12" IsVisible="{Binding IsSystemConnectionSubTab}">
+                <!-- Zprávy na pozadí (2026-09-26) — Android only. -->
+                <Border Style="{StaticResource CardBorder}" IsVisible="{Binding IsBackgroundRunSupported}">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Zprávy na pozadí" Style="{StaticResource SectionHeader}" Margin="0" />
+                        <Label Text="{Binding BackgroundRunStatusText}" FontSize="10" LineBreakMode="WordWrap" />
+                        <Button Text="Nastavit běh na pozadí" Style="{StaticResource SecondaryButton}" HorizontalOptions="Start" Command="{Binding OpenBackgroundRunSettingsCommand}">
+                            <Button.Triggers>
+                                <DataTrigger TargetType="Button" Binding="{Binding IsBackgroundRunAllowed}" Value="True">
+                                    <Setter Property="IsVisible" Value="False" />
+                                </DataTrigger>
+                            </Button.Triggers>
+                        </Button>
+                    </VerticalStackLayout>
+                </Border>
+
+                <Border Style="{StaticResource CardBorder}">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Relay" Style="{StaticResource SectionHeader}" Margin="0" />
+                        <Label Text="{Binding ConnectionStatusText}" FontSize="9.5" TextColor="Gray" />
+                        <Label Text="{Binding RelayErrorMessage}" IsVisible="{Binding HasRelayError}" TextColor="{AppThemeBinding Light={StaticResource Danger}, Dark={StaticResource DangerDark}}" LineBreakMode="WordWrap" />
+
+                        <Entry Text="{Binding RelayEndpointText}" Placeholder="Adresa relay serveru, např. ws://10.8.0.1:8080" />
+
+                        <VerticalStackLayout Spacing="8" IsVisible="{Binding IsNotRegistered}">
+                            <!-- Pozvánka (2026-11-21): odkaz od admina — e-mail se předvyplní a aktivace proběhne bez čekání na schválení. -->
+                            <Label Text="Máte pozvánku?" FontAttributes="Bold" FontSize="11" />
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                <Entry Grid.Column="0" Text="{Binding InviteLinkText}" Placeholder="Vložte odkaz z pozvánky" />
+                                <Button Grid.Column="1" Text="Vložit" Style="{StaticResource SecondaryButton}" Command="{Binding PasteInviteCommand}" />
+                            </Grid>
+                            <Label Text="{Binding InviteInfoText}" IsVisible="{Binding HasInviteInfo}" FontSize="9.5" LineBreakMode="WordWrap" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                            <Entry Text="{Binding ActivationEmailText}" Placeholder="Váš e-mail (ideálně pracovní)" Keyboard="Email" />
+
+                            <!-- 2026-11-22 (Verze B): an account that already exists on another device — the e-mail above + its password restore the SAME identity; the relay approves that without an admin only against this password. -->
+                            <Label Text="Už mám účet na jiném zařízení ▸" FontAttributes="Bold" FontSize="10.5">
+                                <Label.Triggers>
+                                    <DataTrigger TargetType="Label" Binding="{Binding IsExistingAccountLogin}" Value="True">
+                                        <Setter Property="Text" Value="Už mám účet na jiném zařízení ▾" />
+                                    </DataTrigger>
+                                </Label.Triggers>
+                                <Label.GestureRecognizers>
+                                    <TapGestureRecognizer Command="{Binding ToggleExistingAccountLoginCommand}" />
+                                </Label.GestureRecognizers>
+                            </Label>
+                            <VerticalStackLayout Spacing="8" IsVisible="{Binding IsExistingAccountLogin}">
+                                <Label Text="Zadejte výše e-mail a tady heslo svého účtu. Appka obnoví stejnou identitu a zařízení se připojí bez čekání na schválení." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
+                                <Entry Text="{Binding ExistingAccountPasswordText}" Placeholder="Heslo účtu" IsPassword="True" />
+                                <Button Text="Přihlásit se k účtu" Command="{Binding LoginExistingAccountCommand}" IsEnabled="{Binding CanUseRelayControls}" />
+                            </VerticalStackLayout>
+
+                            <VerticalStackLayout Spacing="8">
+                                <VerticalStackLayout.Triggers>
+                                    <DataTrigger TargetType="VerticalStackLayout" Binding="{Binding IsExistingAccountLogin}" Value="True">
+                                        <Setter Property="IsVisible" Value="False" />
+                                    </DataTrigger>
+                                </VerticalStackLayout.Triggers>
+                            <VerticalStackLayout Spacing="8" IsVisible="{Binding NeedsAccountPassword}">
+                                <Entry Text="{Binding AccountPasswordText}" Placeholder="Heslo účtu (min. 8 znaků)" IsPassword="True" />
+                                <Entry Text="{Binding AccountPasswordConfirmText}" Placeholder="Heslo účtu znovu" IsPassword="True" />
+                                <Label Text="Heslo si zapamatujte — s e-mailem se jím přihlásíte na novém zařízení (třeba po ztrátě telefonu). Zálohu účtu pak appka uloží sama." FontSize="9.5" TextColor="Gray" />
+                            </VerticalStackLayout>
+                            <Button Text="Aktivovat" Command="{Binding RequestActivationCommand}" IsEnabled="{Binding CanUseRelayControls}" />
+                            </VerticalStackLayout>
+                            <Label Text="{Binding ActivationStatusText}" IsVisible="{Binding HasActivationStatus}" FontSize="9.5" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                        </VerticalStackLayout>
+
+                        <Button Text="Připojit" Command="{Binding ConnectToRelayCommand}" IsVisible="{Binding IsNotConnected}" IsEnabled="{Binding CanUseRelayControls}" />
+                        <Button Text="Odpojit" Style="{StaticResource SecondaryButton}" Command="{Binding DisconnectFromRelayCommand}" IsVisible="{Binding IsConnected}" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Vestavěný tunel (2026-10-31, VPN_EMBED_PLAN.md) — jen status, nic se tu
+                     nenastavuje (appka se konfiguruje sama, admin parametry upravuje přes relay). -->
+                <Border Style="{StaticResource CardBorder}" IsVisible="{Binding IsTunnelSupported}">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Tunel" Style="{StaticResource SectionHeader}" Margin="0" />
+                        <Label Text="{Binding TunnelStatusText}" IsVisible="{Binding HasTunnelStatus}" FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Profil (2026-10-05, Windows multi-profile login — Profiles.ActiveProfile's own
+                     remarks): this PC is shared by several people, each with their own profile. Only
+                     shown when a profile is actually active (i.e. on Windows, logged in). -->
+                <Border Style="{StaticResource CardBorder}" IsVisible="{Binding HasActiveProfile}">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Profil" Style="{StaticResource SectionHeader}" Margin="0" />
+                        <Label Text="{Binding ActiveProfileNameText}" FontSize="11" />
+                        <Button Text="Odhlásit se" Style="{StaticResource SecondaryButton}" Command="{Binding LogOutCommand}" />
+                    </VerticalStackLayout>
+                </Border>
+                </VerticalStackLayout>
+
 
                 <VerticalStackLayout Spacing="12" IsVisible="{Binding IsSystemUpdateSubTab}">
                 <Border Style="{StaticResource CardBorder}">
@@ -541,21 +640,6 @@
                 </Border>
                 </VerticalStackLayout>
 
-                <VerticalStackLayout Spacing="12" IsVisible="{Binding IsSystemPiccSubTab}">
-                <!-- PICC rozpis (2026-10-12) — jen pro zařízení s příznakem „PICC tým“ (admin ho nastaví
-                     ve Správa členů). Dnešní lékař je navíc veřejný ve widgetu na Androidu pro
-                     všechny, sestry vidí jen tahle karta. -->
-                <Border Style="{StaticResource CardBorder}">
-                    <VerticalStackLayout Spacing="8">
-                        <Label Text="Rozpis PICC" Style="{StaticResource SectionHeader}" Margin="0" />
-                        <Label Text="Nahrajte xlsx se záložkou „Lékaři“ (datum, lékař, sestry). Dnešní lékař se zobrazí ve widgetu na Androidu všem; sestry vidí jen zařízení s tímto příznakem." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
-                        <Button Text="📤 Nahrát nový rozpis (.xlsx)" Command="{Binding UploadPiccRosterCommand}" IsEnabled="{Binding CanUploadPiccRoster}" />
-                        <controls:DelayedActivityIndicator IsBusy="{Binding IsUploadingPiccRoster}" HorizontalOptions="Center" />
-                        <Label Text="{Binding PiccReportText}" IsVisible="{Binding HasPiccReport}" FontSize="10.5" LineBreakMode="WordWrap" />
-                    </VerticalStackLayout>
-                </Border>
-                </VerticalStackLayout>
-
             </VerticalStackLayout>
 
             <!-- ============================ ADMIN ============================ -->
@@ -621,7 +705,59 @@
                             </DataTrigger>
                         </Button.Triggers>
                     </Button>
+                    <Button Text="Zprávy" Style="{StaticResource SubTabButton}" Command="{Binding SelectAdminSubTabCommand}" CommandParameter="6">
+                        <Button.Triggers>
+                            <DataTrigger TargetType="Button" Binding="{Binding IsAdminMessagesSubTab}" Value="True">
+                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="TextColor" Value="{StaticResource White}" />
+                            </DataTrigger>
+                        </Button.Triggers>
+                    </Button>
                 </FlexLayout>
+
+                <!-- Zprávy (2026-11-29): the full-screen system message to every member ("ulož si heslo") — written here, by the Admin only.
+                     The Oznámení archive with tabs/folders is opened from Nástěnka. -->
+                <VerticalStackLayout Spacing="12" IsVisible="{Binding IsAdminMessagesSubTab}">
+                    <Border Style="{StaticResource CardBorder}">
+                        <VerticalStackLayout Spacing="8">
+                            <Label Text="Systémová zpráva všem" Style="{StaticResource SectionHeader}" Margin="0" />
+                            <Label Text="Ukáže se všem členům v okně přes celou appku a zavře se až potvrzením „Rozumím“ — pro věci, které se nesmí přehlédnout (např. „uložte si heslo k účtu“). Když je appka zavřená, přijde jako upozornění. Odpovědět na ni nejde. Běžná oznámení se záložkami patří na Nástěnku → Oznámení." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
+                            <Entry Placeholder="Nadpis (nejvýš 120 znaků)" Text="{Binding SystemMessageTitleText}" MaxLength="120" />
+                            <Editor Placeholder="Text zprávy" Text="{Binding SystemMessageBodyText}" AutoSize="TextChanges" MinimumHeightRequest="90" MaxLength="4000" />
+                            <Picker ItemsSource="{Binding SystemMessageLevelChoices}" SelectedIndex="{Binding SystemMessageLevelIndex}" />
+                            <Picker ItemsSource="{Binding SystemMessageValidityChoices}" SelectedIndex="{Binding SystemMessageValidityIndex}" />
+                            <Button Text="Odeslat všem" Command="{Binding SendSystemMessageCommand}" IsEnabled="{Binding CanSendSystemMessage}" />
+                            <Label Text="{Binding SystemMessageStatusText}" IsVisible="{Binding HasSystemMessageStatus}" FontSize="10.5" LineBreakMode="WordWrap"
+                                   TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <!-- "potvrdilo X z Y" is a snapshot from the moment of loading — it fills in while members read the message, so it can be refreshed. -->
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <Label Grid.Column="0" Text="Odeslané zprávy" Style="{StaticResource SectionHeader}" Margin="0" VerticalOptions="Center" />
+                        <Button Grid.Column="1" Text="↻ Obnovit" FontSize="10.5" Padding="12,0" Style="{StaticResource SecondaryButton}" Command="{Binding LoadSystemMessagesCommand}" />
+                    </Grid>
+
+                    <VerticalStackLayout Spacing="10" BindableLayout.ItemsSource="{Binding SystemMessages}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="vm:AnnouncementEntryItem">
+                                <Border Style="{StaticResource CardBorder}" Stroke="{Binding AccentColor}" StrokeThickness="1.5">
+                                    <VerticalStackLayout Spacing="4">
+                                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                                            <Label Grid.Column="0" Text="{Binding LevelText}" FontSize="10.5" FontAttributes="Bold" TextColor="{Binding AccentColor}" VerticalOptions="Center" />
+                                            <Button Grid.Column="1" Text="Odvolat" FontSize="10.5" Style="{StaticResource SecondaryButton}"
+                                                    Command="{Binding Source={RelativeSource AncestorType={x:Type vm:SettingsViewModel}}, Path=DeleteSystemMessageCommand}"
+                                                    CommandParameter="{Binding .}" />
+                                        </Grid>
+                                        <Label Text="{Binding Title}" FontSize="14" FontAttributes="Bold" LineBreakMode="WordWrap" />
+                                        <Label Text="{Binding Body}" FontSize="12" LineBreakMode="WordWrap" />
+                                        <Label Text="{Binding Detail}" FontSize="9.5" TextColor="Gray" />
+                                    </VerticalStackLayout>
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
 
                 <VerticalStackLayout Spacing="12" IsVisible="{Binding IsAdminDebugSubTab}">
                 <!-- Ladění: dočasně povolit snímky obrazovky na tomto zařízení (2026-10-11) — vyprší samo po 24 h. -->
@@ -906,14 +1042,107 @@
                 </VerticalStackLayout>
 
                 <VerticalStackLayout Spacing="12" IsVisible="{Binding IsAdminNewMemberSubTab}">
+                <!-- Pozvat člověka (2026-11-21, "jednoduché předání appky a vytvoření účtu"): jméno + e-mail + role → odkaz/QR.
+                     Pozvaný otevře odkaz, nainstaluje appku a zvolí si heslo; schválení nečeká. -->
                 <Border Style="{StaticResource CardBorder}">
                     <VerticalStackLayout Spacing="8">
-                        <Label Text="Přidat nového člena" Style="{StaticResource SectionHeader}" Margin="0" />
-                        <Label Text="Krok 1: Nový člen/zařízení zatím nemá přístup do naší sítě. Zadejte jméno (každé zařízení/PC potřebuje svůj VLASTNÍ přístup, nelze použít jeden pro víc zařízení najednou) a vytvořte WireGuard přístup — telefon naskenuje QR v appce WireGuard (jiná appka, z Google Play); PC nemá čtečku QR, použijte tlačítko dole a naimportujte .conf přímo do WireGuard klienta pro Windows." FontAttributes="Bold" FontSize="10.5" />
-                        <Entry Placeholder="Jméno nového člena/zařízení" Text="{Binding NewMemberNameText}" />
-                        <Label Text="Role nového člena (uloží se na relay, jakmile si appku poprvé zaregistruje):" FontSize="9.5" TextColor="Gray" />
-                        <Picker ItemsSource="{Binding NewMemberRoleChoices}" SelectedIndex="{Binding NewMemberRoleIndex}" />
-                        <Button Text="Vytvořit WireGuard přístup" Style="{StaticResource SecondaryButton}" Command="{Binding CreateWireGuardAccessCommand}" IsEnabled="{Binding CanCreateWireGuardAccess}" />
+                        <Label Text="Pozvat člověka" Style="{StaticResource SectionHeader}" Margin="0" />
+                        <Label Text="Zadejte jméno a e-mail. Dostanete odkaz (nebo QR kód) — pozvaný ho otevře, stáhne si appku, zvolí heslo a je hotovo. Nemusíte nic schvalovat ani nic opisovat." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
+                        <Entry Placeholder="Jméno zvaného člověka" Text="{Binding InviteNameText}" />
+                        <Entry Placeholder="E-mail zvaného člověka" Text="{Binding InviteEmailText}" Keyboard="Email" />
+                        <Picker ItemsSource="{Binding NewMemberRoleChoices}" SelectedIndex="{Binding InviteRoleIndex}" />
+                        <!-- One flow for a new person (2026-11-21, was two separate cards "Pozvat člověka" + "Přidat nového člena"):
+                             the invitation always; the network (WireGuard) access only when the person is not on our network yet. -->
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                            <CheckBox Grid.Column="0" IsChecked="{Binding InviteAlsoNetworkAccess}" VerticalOptions="Center" />
+                            <Label Grid.Column="1" Text="Přidat i přístup do sítě (WireGuard) — pozvaný ještě není v naší síti" FontSize="10.5" LineBreakMode="WordWrap" VerticalOptions="Center">
+                                <Label.GestureRecognizers>
+                                    <TapGestureRecognizer Command="{Binding ToggleInviteNetworkAccessCommand}" />
+                                </Label.GestureRecognizers>
+                            </Label>
+                        </Grid>
+                        <Label Text="Přístup do sítě vyžaduje admin heslo (pole nahoře)." FontSize="9" TextColor="Gray" IsVisible="{Binding InviteAlsoNetworkAccess}" />
+                        <Button Text="Vytvořit pozvánku" Command="{Binding CreateInviteCommand}" IsEnabled="{Binding CanCreateInvite}" />
+                        <Image Source="{Binding InviteQrImage}" HeightRequest="200" WidthRequest="200" HorizontalOptions="Center" IsVisible="{Binding HasInviteShareLink}" />
+                        <Label Text="{Binding InviteShareLink}" IsVisible="{Binding HasInviteShareLink}" FontSize="9.5" TextColor="Gray" LineBreakMode="CharacterWrap" />
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsVisible="{Binding HasInviteShareLink}">
+                            <Button Grid.Column="0" Text="Poslat" Command="{Binding ShareInviteCommand}" />
+                            <Button Grid.Column="1" Text="Kopírovat odkaz" Style="{StaticResource SecondaryButton}" Command="{Binding CopyInviteCommand}" />
+                        </Grid>
+                        <Label Text="{Binding InviteStatusText}" IsVisible="{Binding HasInviteStatus}" FontSize="9.5" LineBreakMode="WordWrap" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Čekající pozvánky (Verze B): co ještě nikdo nepoužil; zrušením přestane odkaz fungovat. -->
+                <Border Style="{StaticResource CardBorder}">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Čekající pozvánky" Style="{StaticResource SectionHeader}" Margin="0" />
+                        <Button Text="Zobrazit / obnovit" Style="{StaticResource SecondaryButton}" Command="{Binding LoadOpenInvitesCommand}" />
+                        <controls:DelayedActivityIndicator IsBusy="{Binding IsLoadingOpenInvites}" HorizontalOptions="Center" />
+                        <CollectionView ItemsSource="{Binding OpenInvites}" SelectionMode="None">
+                            <CollectionView.ItemsLayout>
+                                <LinearItemsLayout Orientation="Vertical" ItemSpacing="4" />
+                            </CollectionView.ItemsLayout>
+                            <CollectionView.ItemTemplate>
+                                <DataTemplate x:DataType="vm:OpenInviteItem">
+                                    <Grid ColumnDefinitions="*,Auto" Padding="0,2" ColumnSpacing="8">
+                                        <VerticalStackLayout Grid.Column="0" Spacing="0">
+                                            <Label Text="{Binding Title}" FontSize="11" LineBreakMode="TailTruncation" />
+                                            <Label Text="{Binding Detail}" FontSize="9" TextColor="Gray" />
+                                        </VerticalStackLayout>
+                                        <Button Grid.Column="1" Text="Zrušit" FontSize="10.5" Style="{StaticResource SecondaryButton}" Clicked="OnRevokeInviteClicked" />
+                                    </Grid>
+                                </DataTemplate>
+                            </CollectionView.ItemTemplate>
+                        </CollectionView>
+                        <Label Text="{Binding OpenInvitesStatusText}" IsVisible="{Binding HasOpenInvitesStatus}" FontSize="9.5" LineBreakMode="WordWrap" TextColor="Gray" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Odebraní členové: koho jsem odregistroval; "Pozvat znovu" vyplní pozvánku výše jeho údaji. -->
+                <Border Style="{StaticResource CardBorder}">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Odebraní členové" Style="{StaticResource SectionHeader}" Margin="0" />
+                        <Label Text="Kdo byl odregistrován. „Pozvat znovu“ vyplní pozvánku jeho jménem, e-mailem a rolí; chaty, historie ani klíče se tím nevrací — začíná znovu." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
+                        <Button Text="Zobrazit / obnovit" Style="{StaticResource SecondaryButton}" Command="{Binding LoadRemovedMembersCommand}" />
+                        <CollectionView ItemsSource="{Binding RemovedMembers}" SelectionMode="None">
+                            <CollectionView.ItemsLayout>
+                                <LinearItemsLayout Orientation="Vertical" ItemSpacing="4" />
+                            </CollectionView.ItemsLayout>
+                            <CollectionView.ItemTemplate>
+                                <DataTemplate x:DataType="vm:RemovedMemberItem">
+                                    <Grid ColumnDefinitions="*,Auto,Auto" Padding="0,2" ColumnSpacing="6">
+                                        <VerticalStackLayout Grid.Column="0" Spacing="0">
+                                            <Label Text="{Binding Title}" FontSize="11" LineBreakMode="TailTruncation" />
+                                            <Label Text="{Binding Detail}" FontSize="9" TextColor="Gray" />
+                                        </VerticalStackLayout>
+                                        <Button Grid.Column="1" Text="Pozvat znovu" FontSize="10.5" Style="{StaticResource SecondaryButton}" Clicked="OnReinviteRemovedClicked" />
+                                        <Button Grid.Column="2" Text="✕" FontSize="10.5" Style="{StaticResource SecondaryButton}" WidthRequest="40" Padding="0" Clicked="OnForgetRemovedClicked" />
+                                    </Grid>
+                                </DataTemplate>
+                            </CollectionView.ItemTemplate>
+                        </CollectionView>
+                        <Label Text="{Binding RemovedMembersStatusText}" IsVisible="{Binding HasRemovedMembersStatus}" FontSize="9.5" LineBreakMode="WordWrap" TextColor="Gray" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Reset účtu: člen ztratil heslo účtu — smaže se záloha identity a historie, nové zařízení projde schválením. -->
+                <Border Style="{StaticResource CardBorder}">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Člen ztratil heslo účtu" Style="{StaticResource SectionHeader}" Margin="0" />
+                        <Label Text="Smaže zálohy účtu (identitu a historii šifrovaných chatů) pod tímto e-mailem. Nové zařízení člena pak počká na vaše schválení a člen si nastaví nové heslo. Stará šifrovaná historie se nedá obnovit — bez hesla ji nikdo neotevře. Vyžaduje admin heslo (pole nahoře)." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
+                        <Entry Placeholder="E-mail člena" Text="{Binding ResetAccountEmailText}" Keyboard="Email" />
+                        <Button Text="Resetovat účet člena" Style="{StaticResource SecondaryButton}" Command="{Binding ResetAccountCommand}" />
+                        <Label Text="{Binding ResetAccountStatusText}" IsVisible="{Binding HasResetAccountStatus}" FontSize="9.5" LineBreakMode="WordWrap" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Shown once "Přidat i přístup do sítě" is ticked above; jméno a role se přebírají z pozvánky. -->
+                <Border Style="{StaticResource CardBorder}" IsVisible="{Binding InviteAlsoNetworkAccess}">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Přístup do sítě (WireGuard)" Style="{StaticResource SectionHeader}" Margin="0" />
+                        <Label Text="Vzniká spolu s pozvánkou, pod jménem a s rolí z ní (každé zařízení/PC potřebuje svůj VLASTNÍ přístup, nelze použít jeden pro víc zařízení). Telefon naskenuje QR v appce WireGuard (jiná appka, z Google Play); PC nemá čtečku QR, použijte tlačítko dole a naimportujte .conf přímo do WireGuard klienta pro Windows." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
+                        <ActivityIndicator IsRunning="{Binding IsCreatingWireGuardAccess}" IsVisible="{Binding IsCreatingWireGuardAccess}" HorizontalOptions="Center" />
                         <Image Source="{Binding WireGuardQrImage}" HeightRequest="180" WidthRequest="180" HorizontalOptions="Center" IsVisible="{Binding HasWireGuardQrImage}" />
                         <Button Text="⬇ Stáhnout .conf (pro PC)" Style="{StaticResource SecondaryButton}" Command="{Binding DownloadWireGuardConfigCommand}" IsVisible="{Binding HasWireGuardConfigText}" />
                         <!-- 2026-10-08: samoobslužná instalace pro ne-admin kolegu - JEDEN odkaz (kód zabudovaný

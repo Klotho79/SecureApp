@@ -51,7 +51,14 @@ public sealed record RegisterRequest(string InviteCode, string DisplayName);
 // relay/ops/README.md if this flow is ever unreachable.
 
 /// <summary>AppBuildSecret (2026-11-03, public-HTTPS security audit) — a constant compiled into the app, required only when the relay is configured with SECUREAPP_APP_BUILD_SECRET. Replaces "reachable on the VPN/LAN" with "holds a genuine build of this app" as the gate once the relay stops being LAN/VPN-only — the SAME security tier this endpoint always had (anyone who ever gets the install file could call it, a deliberate 2026-09-19 tradeoff, see this file's own remarks below), not a stronger one. Optional/null when the relay isn't configured with the env var, so an existing VPN-only deployment is unaffected.</summary>
-public sealed record CreateActivationRequestRequest(string DisplayName, string Email, string KeyFingerprint, string? AppBuildSecret = null);
+public sealed record CreateActivationRequestRequest(string DisplayName, string Email, string KeyFingerprint, string? AppBuildSecret = null, string? InviteToken = null, string? AccountProof = null);
+// AccountProof (2026-11-22, Verze B): SHA-256(e-mail + account password) — the key the person's identity backup is stored under. A further device of an already-known e-mail is approved on the spot ONLY with a proof matching a backup that e-mail's own device uploaded; without it the request waits for an admin like a new e-mail does.
+
+// Person invitations (2026-11-21) — see RelayDatabase's person_invites remarks. An admin names the person, the relay
+// returns the token the app turns into a link/QR; the invited device presents it in its activation request.
+public sealed record CreatePersonInviteRequest(string DisplayName, string Email, int ValidForHours = 72, int Role = 1);
+public sealed record PersonInviteResponse(string Token, DateTimeOffset ExpiresAtUtc);
+public sealed record PersonInvitePeekResponse(string DisplayName, string Email, DateTimeOffset ExpiresAtUtc);
 public sealed record CreateActivationRequestResponse(Guid RequestId);
 
 /// <summary>Polled by the still-unregistered device. Once <c>Status</c> is "Approved", <c>DeviceId</c>/<c>Secret</c>/<c>RecoveryToken</c> are populated — the same credential a successful <c>/register</c> call would have returned, just delivered asynchronously once a human approves rather than synchronously against a pre-shared code.</summary>
@@ -284,3 +291,75 @@ public sealed record CreateBoardPostRequest(string ContentBlob);
 
 /// <summary>One notice-board post. <c>AuthorDisplayName</c> is resolved against the live directory at read time, so a rename applies retroactively.</summary>
 public sealed record BoardPostDto(Guid Id, Guid AuthorDeviceId, string AuthorDisplayName, string ContentBlob, DateTimeOffset CreatedAtUtc);
+
+// --- Remote config / feature flags (2026-11-21) — see RelayDatabase's remote_config table remarks.
+// GET /config is the whole key/value set (device-authenticated, same tier as /room-status/options);
+// POST /admin/config sets or overwrites one key (X-Admin-Secret, same as every other /admin/* write).
+
+/// <summary>Whole GET /config response — every flag/value an admin has set, untyped on the wire; the client decides how to parse each key it actually knows about.</summary>
+public sealed record RemoteConfigResponse(IReadOnlyDictionary<string, string> Values);
+
+// --- Unencrypted chat (2026-11-21) — see RelayDatabase's plain_chats tables' remarks. Device-authenticated; a chat is
+// visible to every device of each member PERSON (devices sharing an e-mail), so these DTOs are already resolved for the caller.
+
+/// <summary>One person the caller can start an unencrypted chat with — <c>DeviceId</c> is the device that represents them (all their devices share the chat). <c>PersonDeviceIds</c> (2026-11-28) lists ALL their devices, so the app can tell that an encrypted contact is the same person by device id instead of guessing from the name; older relays omit it.</summary>
+public sealed record PlainChatPersonDto(Guid DeviceId, string DisplayName, IReadOnlyList<Guid>? PersonDeviceIds = null);
+
+/// <summary>POST /plain-chats — one other person (and no title) opens/reuses a 1:1 chat; a title or several people makes a group. The caller is always a member.</summary>
+public sealed record CreatePlainChatRequest(string? Title, List<Guid> MemberDeviceIds);
+
+/// <summary><c>DisplayTitle</c> is resolved for the caller: the other person's name in a 1:1, the group title (or the member names) in a group. <c>OtherDeviceIds</c> (2026-11-28): every device of the other members' persons — for a 1:1 the app matches the encrypted session with the same person by device id; older relays omit it.</summary>
+public sealed record PlainChatDto(Guid Id, string DisplayTitle, bool IsGroup, int MemberCount, string? LastMessageText, string? LastMessageSenderName, DateTimeOffset? LastMessageAtUtc, long LastSeq, bool LastMessageIsMine = false, IReadOnlyList<Guid>? OtherDeviceIds = null);
+
+/// <summary><c>Seq</c> is the monotonic cursor for GET .../messages?after=; <c>IsMine</c> is true for a message sent from ANY of the caller's person's devices.</summary>
+public sealed record PlainMessageDto(long Seq, Guid Id, Guid SenderDeviceId, string SenderName, string Body, DateTimeOffset CreatedAtUtc, bool IsMine,
+    Guid? AttachmentId = null, string? AttachmentName = null, long? AttachmentSize = null);
+
+/// <summary>One member of a plain chat as the caller sees it — <c>CanRemove</c> is true for someone else when the caller may manage this group (its founder's devices, or an Admin/Modifier).</summary>
+public sealed record PlainChatMemberDto(Guid DeviceId, string DisplayName, bool IsMe, bool CanRemove, bool CanManage = false);
+
+/// <summary>POST /plain-chats/{id}/members — <c>MemberDeviceId</c> is one of the devices returned by GET /plain-chats/{id}/addable.</summary>
+public sealed record AddPlainChatMemberRequest(Guid MemberDeviceId);
+
+public sealed record RenamePlainChatRequest(string? Title);
+
+public sealed record ResetAccountRequest(string Email);
+
+public sealed record ResetAccountResponse(int BackupsRemoved);
+
+/// <summary>POST /admin/announcements — <c>Level</c> 0 info, 1 important, 2 critical; <c>ValidForDays</c> 0 = until deleted.</summary>
+public sealed record CreateAnnouncementRequest(string Title, string Body, int Level = 0, int ValidForDays = 0);
+
+/// <summary>What a device is shown (GET /announcements): it keeps coming back until the device acknowledges it.</summary>
+public sealed record AnnouncementDto(Guid Id, string Title, string Body, int Level, DateTimeOffset CreatedAtUtc);
+
+/// <summary>GET /announcements/all — the history a device can look back at; <c>Acknowledged</c> is this device's own confirmation.</summary>
+public sealed record AnnouncementHistoryDto(Guid Id, string Title, string Body, int Level, DateTimeOffset CreatedAtUtc, bool Acknowledged);
+
+// --- Oznámení archive (2026-11-29) — tabs/folders tree + notices; see RelayDatabase's notice_sections / notices remarks.
+// Everyone reads; creating/changing/deleting is Admin/Modifier only. The notice text (title + body) is ciphertext (shared community key).
+
+/// <summary>A tab (<c>ParentId</c> null) or a folder inside one; siblings are ordered by <c>SortOrder</c>.</summary>
+public sealed record NoticeSectionDto(Guid Id, Guid? ParentId, string Name, int SortOrder);
+
+/// <summary><c>Important</c> is the Admin/Modifier flag; <c>ExpiresAtUtc</c> says when it stops being current (it stays findable).</summary>
+public sealed record NoticeDto(Guid Id, Guid? SectionId, string ContentBlob, bool Important, DateTimeOffset CreatedAtUtc, DateTimeOffset UpdatedAtUtc, DateTimeOffset? ExpiresAtUtc, Guid AuthorDeviceId, string AuthorDisplayName);
+
+/// <summary>GET /notices — the whole archive in one call (the tree is small; the client filters/searches locally).</summary>
+public sealed record NoticesSnapshotDto(IReadOnlyList<NoticeSectionDto> Sections, IReadOnlyList<NoticeDto> Notices);
+
+public sealed record CreateNoticeSectionRequest(Guid? ParentId, string Name);
+
+public sealed record RenameNoticeSectionRequest(string Name);
+
+/// <summary>POST /notices/sections/{id}/move — <c>ParentId</c> null moves it to the top level (a tab).</summary>
+public sealed record MoveNoticeSectionRequest(Guid? ParentId);
+
+/// <summary>POST/PUT /notices — <c>SectionId</c> null = "Nezařazené".</summary>
+public sealed record SaveNoticeRequest(Guid? SectionId, string ContentBlob, bool Important = false, DateTimeOffset? ExpiresAtUtc = null);
+
+/// <summary><c>Id</c> is an optional client-generated id that makes a retried send idempotent.</summary>
+public sealed record SendPlainMessageRequest(string Body, Guid? Id = null);
+
+/// <summary>POST /admin/config body — a null <c>Value</c> deletes the key (reverts every client to its own built-in default) instead of setting it to the literal string "null".</summary>
+public sealed record SetRemoteConfigRequest(string Key, string? Value);

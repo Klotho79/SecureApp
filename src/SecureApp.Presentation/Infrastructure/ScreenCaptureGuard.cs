@@ -22,5 +22,5 @@ public static class ScreenCaptureGuard
     }
 
     private static bool IsChatPage(Page? page) =>
-        page is ChatListPage or ChatPage or GroupChatPage or NewChatPage or NewGroupPage;
+        page is ChatListPage or ChatPage or GroupChatPage or NewConversationPage;
 }

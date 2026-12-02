@@ -19,6 +19,21 @@
                 <Button Grid.Column="2" Text="⚙" Style="{StaticResource SecondaryButton}" WidthRequest="44" Padding="0" Clicked="OnSettingsClicked" />
             </Grid>
 
+            <!-- First-run welcome (2026-11-21, review item: a freshly installed app showed an empty Nástěnka and no hint where to
+                 activate). Shown only while this device is not activated; the three buttons all lead to the one activation form
+                 in Nastavení → Systém → Připojení with guidance for the chosen case (see FirstRunWelcome). -->
+            <Border x:Name="WelcomeCard" Style="{StaticResource CardBorder}" IsVisible="False">
+                <VerticalStackLayout Spacing="10">
+                    <Label Text="Vítejte v SecureApp" Style="{StaticResource SectionHeader}" Margin="0" />
+                    <Label x:Name="WelcomeText" Text="Toto zařízení ještě není aktivované. Vyberte, jak chcete začít:" FontSize="10.5" LineBreakMode="WordWrap" />
+                    <VerticalStackLayout x:Name="WelcomeButtons" Spacing="8">
+                        <Button Text="Mám pozvánku" Clicked="OnWelcomeInvitationClicked" />
+                        <Button Text="Mám účet z jiného zařízení" Style="{StaticResource SecondaryButton}" Clicked="OnWelcomeExistingAccountClicked" />
+                        <Button Text="Chci přístup" Style="{StaticResource SecondaryButton}" Clicked="OnWelcomeRequestAccessClicked" />
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+            </Border>
+
             <!-- 2026-10-13, user's own ask: replace the Důležité/Nepřečtené/Dnes counter cards with
                  direct navigation — those two chips still filter the message list below unchanged,
                  this row is for jumping to the 3 related screens instead. "Rozpis" subsumes the old
@@ -30,6 +45,18 @@
                 <Button Grid.Column="1" Text="🚨 Akutní stavy" Style="{StaticResource SecondaryButton}" FontSize="10.5" Clicked="OnAcuteStatesClicked" />
                 <Button Grid.Column="2" Text="☎ Kontakty" Style="{StaticResource SecondaryButton}" FontSize="10.5" Clicked="OnContactsClicked" />
             </Grid>
+
+            <!-- Oznámení (2026-11-30, user's own ask): the archive of work notices lives here. The button stands out (primary colour, count)
+                 while there is something this device has not opened yet; once opened it shows the last 7 days, older ones sit in the tabs. -->
+            <Button Text="{Binding NoticesButtonText}" Style="{StaticResource SecondaryButton}" FontSize="11" Clicked="OnNoticesClicked">
+                <Button.Triggers>
+                    <DataTrigger TargetType="Button" Binding="{Binding HasUnreadNotices}" Value="True">
+                        <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                        <Setter Property="TextColor" Value="{StaticResource White}" />
+                        <Setter Property="FontAttributes" Value="Bold" />
+                    </DataTrigger>
+                </Button.Triggers>
+            </Button>
 
             <!-- Status (2026-10-14, user's own ask) — opens the full "Stav sálů" board
                  (kompletní obsazení salů se statusy a poznamkami, see RoomStatusPage) via the "Vše ›"
@@ -117,6 +144,18 @@
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                     <Image Grid.Column="0" Source="opicentrum_aro.jpg" HeightRequest="32" WidthRequest="28" Aspect="AspectFit" VerticalOptions="Center" />
                     <Label Grid.Column="1" Text="Rozpis pracovišť (Opicentrum)" Style="{StaticResource SectionHeader}" Margin="0" VerticalOptions="Center" />
+                    <Label Grid.Column="2" Text="›" FontSize="18" TextColor="Gray" VerticalOptions="Center" />
+                </Grid>
+            </Border>
+
+            <!-- Duty roster (2026-12-02) — every member sees it and signs up for free days; Admin/Modifier confirm. -->
+            <Border Style="{StaticResource CardBorder}">
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnDutyCalendarClicked" />
+                </Border.GestureRecognizers>
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                    <Label Grid.Column="0" Text="📅" FontSize="22" VerticalOptions="Center" />
+                    <Label Grid.Column="1" Text="Robotická operativa" Style="{StaticResource SectionHeader}" Margin="0" VerticalOptions="Center" />
                     <Label Grid.Column="2" Text="›" FontSize="18" TextColor="Gray" VerticalOptions="Center" />
                 </Grid>
             </Border>

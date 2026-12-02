@@ -128,8 +128,8 @@ public sealed partial class SettingsViewModel
     {
         if (!Workplace.OpicentrumCredentialsRequest.TryConsume()) return false;
         _opicentrumCredentialsRequested = true;
-        SettingsTab = 1;
-        SystemSubTab = 2;
+        SettingsTab = 0; // Uživatel → Opicentrum
+        UserSubTab = 3;
         OpicentrumStatusText = Workplace.OpicentrumCredentialsRequest.MissingText;
         return true;
     }

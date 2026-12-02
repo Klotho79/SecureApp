@@ -104,6 +104,59 @@ public sealed class HttpRelayAdminService : IRelayAdminService
         response.EnsureSuccessStatusCode();
     }
 
+    public async Task<IReadOnlyList<RemovedMember>> GetRemovedMembersAsync(Uri endpoint, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(endpoint);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(ToHttpUri(endpoint), "admin/removed-members"));
+        await AddDeviceAuthAsync(request, ct);
+        using var response = await _httpClient.SendAsync(request, ct);
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+            throw new InvalidOperationException("Toto zařízení nemá roli Admin na relay serveru.");
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            throw new InvalidOperationException("Server zatím seznam odebraných členů nepodporuje — nejdřív ho aktualizujte.");
+        response.EnsureSuccessStatusCode();
+
+        var items = await response.Content.ReadFromJsonAsync<List<RemovedMemberDto>>(HttpJsonOptions, ct) ?? [];
+        return items.Select(i => new RemovedMember(i.Id, i.DisplayName, i.Email, i.Role is { } role ? (SecureApp.Domain.Enums.Role)role : null, i.RemovedAtUtc)).ToList();
+    }
+
+    public async Task ForgetRemovedMemberAsync(Uri endpoint, long removedMemberId, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(endpoint);
+
+        using var request = new HttpRequestMessage(HttpMethod.Delete, new Uri(ToHttpUri(endpoint), $"admin/removed-members/{removedMemberId}"));
+        await AddDeviceAuthAsync(request, ct);
+        using var response = await _httpClient.SendAsync(request, ct);
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+            throw new InvalidOperationException("Toto zařízení nemá roli Admin na relay serveru.");
+        if (response.StatusCode != HttpStatusCode.NotFound) // already gone is fine
+            response.EnsureSuccessStatusCode();
+    }
+
+    public async Task<int> ResetAccountBackupsAsync(Uri endpoint, string adminSecret, string email, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(endpoint);
+        ArgumentException.ThrowIfNullOrWhiteSpace(adminSecret);
+        ArgumentException.ThrowIfNullOrWhiteSpace(email);
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(ToHttpUri(endpoint), "admin/accounts/reset"));
+        request.Headers.Add("X-Admin-Secret", adminSecret);
+        request.Content = JsonContent.Create(new { Email = email.Trim() }, options: HttpJsonOptions);
+        using var response = await _httpClient.SendAsync(request, ct);
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+            throw new InvalidOperationException("Relay odmítl zadané admin heslo.");
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            throw new InvalidOperationException("Server zatím reset účtu nepodporuje — nejdřív ho aktualizujte.");
+        response.EnsureSuccessStatusCode();
+
+        var result = await response.Content.ReadFromJsonAsync<ResetAccountDto>(HttpJsonOptions, ct);
+        return result?.BackupsRemoved ?? 0;
+    }
+
+    private sealed record RemovedMemberDto(long Id, string DisplayName, string? Email, int? Role, DateTimeOffset RemovedAtUtc);
+    private sealed record ResetAccountDto(int BackupsRemoved);
+
     public async Task<IReadOnlyList<string>> GetDeviceAppLogAsync(Uri endpoint, string adminSecret, Guid deviceId, string kind, int limit = 300, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(endpoint);

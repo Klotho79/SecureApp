@@ -67,6 +67,29 @@ public static class NotificationPublisher
         return TryAddAsync(notificationRepository, notification, nativeNotificationService, ct);
     }
 
+    /// <summary>A new message in an UNENCRYPTED chat (2026-11-21) — the chat has no local session/group row, so the row points at its relay id (<see cref="Notification.RelatedPlainChatId"/>). The category (Chat vs. Group) only picks the label and icon; tapping opens the plain chat either way.</summary>
+    public static Task PublishPlainChatMessageAsync(
+        INotificationRepository notificationRepository,
+        string chatTitle,
+        string? senderDisplayName,
+        string plaintextPreview,
+        Guid plainChatId,
+        bool isGroup,
+        INativeNotificationService? nativeNotificationService = null,
+        CancellationToken ct = default)
+    {
+        var body = isGroup && !string.IsNullOrEmpty(senderDisplayName)
+            ? $"{senderDisplayName}: {Truncate(plaintextPreview)}"
+            : Truncate(plaintextPreview);
+        var notification = new Notification(
+            title: chatTitle,
+            body: body,
+            category: isGroup ? NotificationCategory.Group : NotificationCategory.Chat,
+            priority: NotificationPriority.Normal,
+            relatedPlainChatId: plainChatId);
+        return TryAddAsync(notificationRepository, notification, nativeNotificationService, ct);
+    }
+
     // 2026-11-14: the never-called PublishPairingCompletedAsync / PublishGroupInviteAsync / PublishLibraryFileAddedAsync were
     // removed. Pairing and group membership now heal silently (the user must not notice them), and no event announces a new
     // library file. If one of them is wanted again, it is in git history before 0.1.34.
@@ -97,6 +120,29 @@ public static class NotificationPublisher
             body: body,
             category: NotificationCategory.System,
             priority: NotificationPriority.Normal);
+        return TryAddAsync(notificationRepository, notification, nativeNotificationService, ct);
+    }
+
+    /// <summary>An admin announcement (2026-11-28) reaching a device that is in the background: a real OS notification so it is seen at once; the full text opens in the announcement window the next time the app comes to the front. Level picks the priority (Critical counts toward the Důležité badge).</summary>
+    public static Task PublishAnnouncementAsync(
+        INotificationRepository notificationRepository,
+        string title,
+        string body,
+        AnnouncementLevel level,
+        INativeNotificationService? nativeNotificationService = null,
+        CancellationToken ct = default)
+    {
+        var priority = level switch
+        {
+            AnnouncementLevel.Critical => NotificationPriority.Critical,
+            AnnouncementLevel.Important => NotificationPriority.Important,
+            _ => NotificationPriority.Normal,
+        };
+        var notification = new Notification(
+            title: title,
+            body: Truncate(body),
+            category: NotificationCategory.System,
+            priority: priority);
         return TryAddAsync(notificationRepository, notification, nativeNotificationService, ct);
     }
 

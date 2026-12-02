@@ -15,6 +15,9 @@ namespace SecureApp.Presentation;
 // keyboard is dismissed) — with nothing set here, Android falls back to its own default (effectively
 // "pan"), which is exactly this symptom. AdjustResize instead shrinks the content area to fit above
 // the keyboard, keeping every page's header/tab bar always reachable.
+// Person invitation link (2026-11-21): the relay's /join page has an "open in SecureApp" button that fires secureapp://join/<token>.
+// BROWSABLE + a custom scheme means a browser tap can start the app; the token is parsed in HandleJoinIntent below.
+[IntentFilter([Intent.ActionView], Categories = [Intent.CategoryDefault, Intent.CategoryBrowsable], DataScheme = "secureapp", DataHost = "join")]
 [Activity(Theme = "@style/Maui.SplashTheme", MainLauncher = true, LaunchMode = LaunchMode.SingleTop, ConfigurationChanges = ConfigChanges.ScreenSize | ConfigChanges.Orientation | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density, WindowSoftInputMode = SoftInput.AdjustResize)]
 public class MainActivity : MauiAppCompatActivity
 {
@@ -44,6 +47,7 @@ public class MainActivity : MauiAppCompatActivity
         RequestWireGuardTunnelPermissionIfNeeded();
         HandleNotificationIntent(Intent);
         HandleWidgetIntent(Intent);
+        HandleJoinIntent(Intent);
     }
 
     protected override void OnResume()
@@ -81,6 +85,15 @@ public class MainActivity : MauiAppCompatActivity
         base.OnNewIntent(intent);
         HandleNotificationIntent(intent);
         HandleWidgetIntent(intent);
+        HandleJoinIntent(intent);
+    }
+
+    /// <summary>secureapp://join/&lt;token&gt; (an invitation link opened the app) — stores the token; the Settings screen picks it up and prefills the e-mail. A VIEW intent that does not carry one is ignored.</summary>
+    private static void HandleJoinIntent(Intent? intent)
+    {
+        if (intent?.Action != Intent.ActionView) return;
+        if (Invitations.PersonInviteLink.TryParseToken(intent.DataString, out var token))
+            Invitations.PendingJoinInvite.Set(token);
     }
 
     private static void HandleNotificationIntent(Intent? intent)

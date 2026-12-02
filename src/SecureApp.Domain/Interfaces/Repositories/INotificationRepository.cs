@@ -27,4 +27,7 @@ public interface INotificationRepository
     /// <paramref name="chatSessionIds"/> — all of the peer's sessions, since resync replaces them.
     /// </summary>
     Task<IReadOnlyList<Guid>> MarkThreadReadAsync(IReadOnlyCollection<Guid> chatSessionIds, Guid? groupChatId, CancellationToken ct = default);
+
+    /// <summary>Marks every unread notification about one unencrypted chat read (2026-11-21) and returns their ids, so the OS notifications can be cleared too.</summary>
+    Task<IReadOnlyList<Guid>> MarkPlainChatReadAsync(Guid plainChatId, CancellationToken ct = default);
 }

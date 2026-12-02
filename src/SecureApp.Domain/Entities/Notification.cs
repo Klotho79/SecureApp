@@ -31,6 +31,9 @@ public sealed class Notification : Entity
     public Guid? RelatedGroupChatId { get; private set; }
     public Guid? RelatedLibraryFileId { get; private set; }
 
+    /// <summary>The relay-side id of an unencrypted chat (2026-11-21) — such a chat has no local session or group row, so it needs its own relation.</summary>
+    public Guid? RelatedPlainChatId { get; private set; }
+
     private Notification()
     {
         // Reserved for materialization by persistence infrastructure.
@@ -45,7 +48,8 @@ public sealed class Notification : Entity
         NotificationPriority priority,
         Guid? relatedChatSessionId = null,
         Guid? relatedGroupChatId = null,
-        Guid? relatedLibraryFileId = null)
+        Guid? relatedLibraryFileId = null,
+        Guid? relatedPlainChatId = null)
     {
         if (string.IsNullOrWhiteSpace(title))
             throw new ArgumentException("Title cannot be empty.", nameof(title));
@@ -57,6 +61,7 @@ public sealed class Notification : Entity
         RelatedChatSessionId = relatedChatSessionId;
         RelatedGroupChatId = relatedGroupChatId;
         RelatedLibraryFileId = relatedLibraryFileId;
+        RelatedPlainChatId = relatedPlainChatId;
     }
 
     /// <summary>The IMPORTANT section's own membership test (spec §4): Critical/Important priority OR manually pinned.</summary>

@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentPage
+    x:Class="SecureApp.Presentation.Views.PlainChatPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:vm="clr-namespace:SecureApp.Presentation.ViewModels"
+    xmlns:controls="clr-namespace:SecureApp.Presentation.Controls"
+    x:DataType="vm:PlainChatViewModel"
+    Title="{Binding Title}">
+
+    <!-- Unencrypted chat thread (2026-11-21). Same bubble look as ChatThreadView (own bubble colours from the user's
+         chat appearance), but a single lean template: one Grid per bubble, no nested stack layouts. The persistent
+         banner says out loud that this is NOT the end-to-end encrypted chat. -->
+    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="0">
+
+        <VerticalStackLayout Grid.Row="0" Spacing="0">
+            <Border Margin="12,8,12,0" Padding="10,6" StrokeShape="RoundRectangle 10" StrokeThickness="1"
+                    BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceAlt}, Dark={StaticResource SurfaceAltDark}}"
+                    Stroke="{AppThemeBinding Light={StaticResource Gray100}, Dark={StaticResource Gray600}}">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <Label Text="🔓 Nešifrovaný chat — zprávy vidí i server." FontSize="9.5" VerticalOptions="Center"
+                           TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}" />
+                    <Label Grid.Column="1" Text="👥 Členové" FontSize="9.5" FontAttributes="Bold" VerticalOptions="Center"
+                           TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}">
+                        <Label.GestureRecognizers>
+                            <TapGestureRecognizer Command="{Binding OpenMembersCommand}" />
+                        </Label.GestureRecognizers>
+                    </Label>
+                </Grid>
+            </Border>
+            <Label Text="Odesílám soubor…" IsVisible="{Binding IsSendingFile}" Margin="16,8,16,0" FontSize="10.5" TextColor="Gray" />
+            <Label Text="{Binding StatusErrorMessage}" IsVisible="{Binding HasStatusError}" Margin="16,8,16,0" LineBreakMode="WordWrap"
+                   TextColor="{AppThemeBinding Light={StaticResource Danger}, Dark={StaticResource DangerDark}}" />
+        </VerticalStackLayout>
+
+        <Grid Grid.Row="1">
+            <controls:DelayedActivityIndicator IsBusy="{Binding IsLoading}" HorizontalOptions="Center" VerticalOptions="Center" />
+            <CollectionView x:Name="MessagesView" ItemsSource="{Binding Messages}" ItemsUpdatingScrollMode="KeepLastItemInView" Margin="8,8,8,4">
+                <CollectionView.ItemsLayout>
+                    <LinearItemsLayout Orientation="Vertical" ItemSpacing="3" />
+                </CollectionView.ItemsLayout>
+                <CollectionView.ItemTemplate>
+                    <DataTemplate x:DataType="vm:PlainMessageItem">
+                        <Grid Padding="1,0">
+                            <Border Padding="8,4" StrokeShape="RoundRectangle 15,15,4,15" StrokeThickness="1" HorizontalOptions="Start" MaximumWidthRequest="340"
+                                    Stroke="{AppThemeBinding Light={StaticResource Gray100}, Dark={StaticResource Gray600}}"
+                                    BackgroundColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource Gray950}}">
+                                <Border.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnBubbleTapped" />
+                                </Border.GestureRecognizers>
+                                <Border.Triggers>
+                                    <DataTrigger TargetType="Border" Binding="{Binding IsOutbound}" Value="True">
+                                        <Setter Property="StrokeShape" Value="RoundRectangle 15,15,15,4" />
+                                        <Setter Property="Stroke" Value="{DynamicResource ChatOwnBubbleColor}" />
+                                        <Setter Property="BackgroundColor" Value="{DynamicResource ChatOwnBubbleColor}" />
+                                        <Setter Property="HorizontalOptions" Value="End" />
+                                    </DataTrigger>
+                                </Border.Triggers>
+                                <Grid RowDefinitions="Auto,Auto,Auto,Auto" RowSpacing="0">
+                                    <Label Grid.Row="0" Text="{Binding SenderName}" IsVisible="{Binding ShowSender}" FontSize="8.5" FontAttributes="Bold"
+                                           TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                                    <Label Grid.Row="1" Text="{Binding Text}" FontSize="{DynamicResource ChatMessageFontSize}" LineBreakMode="WordWrap"
+                                           TextColor="{AppThemeBinding Light={StaticResource Black}, Dark={StaticResource White}}">
+                                        <Label.Triggers>
+                                            <DataTrigger TargetType="Label" Binding="{Binding IsOutbound}" Value="True">
+                                                <Setter Property="TextColor" Value="{DynamicResource ChatOwnBubbleTextColor}" />
+                                            </DataTrigger>
+                                            <DataTrigger TargetType="Label" Binding="{Binding IsDeleted}" Value="True">
+                                                <Setter Property="FontAttributes" Value="Italic" />
+                                                <Setter Property="Opacity" Value="0.65" />
+                                            </DataTrigger>
+                                        </Label.Triggers>
+                                    </Label>
+                                    <Label Grid.Row="2" Text="{Binding AttachmentLabel}" IsVisible="{Binding HasAttachment}" FontSize="9.5" FontAttributes="Bold" LineBreakMode="MiddleTruncation"
+                                           TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}">
+                                        <Label.Triggers>
+                                            <DataTrigger TargetType="Label" Binding="{Binding IsOutbound}" Value="True">
+                                                <Setter Property="TextColor" Value="{DynamicResource ChatOwnBubbleTextColor}" />
+                                            </DataTrigger>
+                                        </Label.Triggers>
+                                    </Label>
+                                    <Label Grid.Row="3" Text="{Binding TimeLabel}" FontSize="7" HorizontalOptions="End"
+                                           TextColor="{AppThemeBinding Light={StaticResource Gray400}, Dark={StaticResource Gray300}}">
+                                        <Label.Triggers>
+                                            <DataTrigger TargetType="Label" Binding="{Binding IsOutbound}" Value="True">
+                                                <Setter Property="TextColor" Value="{DynamicResource ChatOwnBubbleMetaColor}" />
+                                            </DataTrigger>
+                                        </Label.Triggers>
+                                    </Label>
+                                </Grid>
+                            </Border>
+                        </Grid>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+        </Grid>
+
+        <Grid Grid.Row="2" Padding="12,10" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10"
+              BackgroundColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource OffBlack}}">
+            <BoxView Grid.ColumnSpan="3" HeightRequest="1" VerticalOptions="Start" Margin="-12,-10,-12,0" Color="{AppThemeBinding Light={StaticResource Gray100}, Dark={StaticResource Gray600}}" />
+            <Button Grid.Column="0" Text="📎" Style="{StaticResource SecondaryButton}" Padding="10,0" Clicked="OnAttachClicked" />
+            <Entry Grid.Column="1" Text="{Binding ComposeText}" Placeholder="Napište zprávu…" ReturnCommand="{Binding SendCommand}"
+                   BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceAlt}, Dark={StaticResource SurfaceAltDark}}" />
+            <Button Grid.Column="2" Text="Odeslat" Command="{Binding SendCommand}" IsEnabled="{Binding CanSend}" />
+        </Grid>
+    </Grid>
+</ContentPage>

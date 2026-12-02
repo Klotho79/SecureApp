@@ -45,6 +45,9 @@ public partial class AppShell : Shell
 			Items = { new ShellContent { ContentTemplate = new DataTemplate(typeof(LogbookPage)), Route = "LogbookTab" } }
 		};
 
+		// Chaty is on every platform (2026-11-21): a phone shows encrypted + unencrypted chats, PC/Mac only the
+		// unencrypted ones (they live on the relay) — see Infrastructure.ChatPlatform. This briefly (same day) removed the
+		// tab on desktop; the user then asked for unencrypted chat on PC/Mac, so it is a normal hideable tab everywhere.
 		_hideableTabs =
 		[
 			(NotificationsTab, NotificationsTabVisibilityPreferenceKey, true),
@@ -54,6 +57,7 @@ public partial class AppShell : Shell
 			(RedakceTab, RedakceTabVisibilityPreferenceKey, true),
 			(_logbookTab, LogbookVisibilityPreferenceKey, false),
 		];
+
 		RebuildTabBar();
 
 		// Android's Shell can restore whatever tab was last active before the app was closed rather
@@ -85,6 +89,7 @@ public partial class AppShell : Shell
 		// CMS annotation moderation queue (CMS_PLAN.md, phase 5) — reached via "📋 Otevřít frontu" on
 		// RedakcePage, Admin/Modifier only (RedakceViewModel.CanAssignCms gates the button).
 		Routing.RegisterRoute(nameof(CmsAnnotationQueuePage), typeof(CmsAnnotationQueuePage));
+		Routing.RegisterRoute(nameof(DutyCalendarPage), typeof(DutyCalendarPage));
 
 		// One Redakce action in its own window (2026-10-26) — Redakce itself is a menu of buttons.
 		Routing.RegisterRoute(nameof(RedakceSectionPage), typeof(RedakceSectionPage));
@@ -102,16 +107,22 @@ public partial class AppShell : Shell
 		Routing.RegisterRoute(nameof(MurrayScoreCalculatorPage), typeof(MurrayScoreCalculatorPage));
 		Routing.RegisterRoute(nameof(AcuteStateReferencePage), typeof(AcuteStateReferencePage));
 
-		// Reached via the '+ New Chat' button on ChatListPage.
-		Routing.RegisterRoute(nameof(NewChatPage), typeof(NewChatPage));
+		// Reached via the '+ Nový chat' button on ChatListPage — the one screen for encrypted/unencrypted, 1:1/group.
+		Routing.RegisterRoute(nameof(NewConversationPage), typeof(NewConversationPage));
+		// The Oznámení archive (tabs/folders, stars) and its two Admin/Modifier screens (2026-11-29).
+		Routing.RegisterRoute(nameof(NoticeBoardPage), typeof(NoticeBoardPage));
+		Routing.RegisterRoute(nameof(NoticeEditPage), typeof(NoticeEditPage));
+		Routing.RegisterRoute(nameof(NoticeStructurePage), typeof(NoticeStructurePage));
 
-		// Reached via GoToAsync from ChatListPage/NewChatPage, carrying a chatSessionId query
+		// Reached via GoToAsync from ChatListPage/NewConversationViewModel, carrying a chatSessionId query
 		// parameter that ChatViewModel.ApplyQueryAttributes picks up. Registered with a caching factory
 		// (2026-09-13) so reopening the same chat reuses the already-built page instead of rebuilding it.
 		Routing.RegisterRoute(nameof(ChatPage), ChatPageFactory);
 
-		// Group chats (2026-09-07) — reached via the '+ Nová skupina' button on ChatListPage.
-		Routing.RegisterRoute(nameof(NewGroupPage), typeof(NewGroupPage));
+		// Unencrypted chat (2026-11-21) — opened from its row in the ChatListPage list; the thread takes
+		// chatId/group/title query parameters (PlainChatViewModel.ApplyQueryAttributes).
+		Routing.RegisterRoute(nameof(PlainChatPage), typeof(PlainChatPage));
+		Routing.RegisterRoute(nameof(PlainChatMembersPage), typeof(PlainChatMembersPage));
 
 		// Reached via GoToAsync from ChatListPage/NewGroupViewModel, carrying a groupChatId query
 		// parameter that GroupChatViewModel.ApplyQueryAttributes picks up. Caching factory (2026-09-13),

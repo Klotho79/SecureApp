@@ -32,106 +32,79 @@
 
         <Grid Grid.Column="0" RowDefinitions="Auto,*" Padding="16" RowSpacing="14">
 
-            <VerticalStackLayout Grid.Row="0" Spacing="12">
-                <Label Text="Chaty" Style="{StaticResource PageTitle}" />
-                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
-                    <Button Grid.Column="0" Text="+ Nový chat" Command="{Binding NewChatCommand}" />
-                    <Button Grid.Column="1" Text="+ Nová skupina" Style="{StaticResource SecondaryButton}" Command="{Binding NewGroupCommand}" />
-                </Grid>
-            </VerticalStackLayout>
+            <!-- ONE "+ Nový chat" next to the title (2026-11-21, user's own ask) — replaces "+ Nový chat", "+ Nová skupina"
+                 and "Nešifrované chaty". The screen it opens has the encrypted tick-box and decides chat-of-two vs.
+                 group by how many people are ticked (NewConversationPage). -->
+            <!-- Reading the Oznámení is on Nástěnka; WRITING one is here (2026-11-30, user's own ask): "+ Oznámení" next to "+ Nový chat", Admin/Modifier only. -->
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                <Label Grid.Column="0" Text="Chaty" Style="{StaticResource PageTitle}" VerticalOptions="Center" />
+                <Button Grid.Column="1" Text="+ Oznámení" Style="{StaticResource SecondaryButton}" Command="{Binding NewNoticeCommand}" IsVisible="{Binding CanWriteNotices}" VerticalOptions="Center" Padding="12,0" />
+                <Button Grid.Column="2" Text="+ Nový chat" Command="{Binding NewChatCommand}" VerticalOptions="Center" Padding="14,0" />
+            </Grid>
 
             <RefreshView Grid.Row="1" IsRefreshing="{Binding IsRefreshing}" Command="{Binding RefreshCommand}">
                 <ScrollView>
                     <VerticalStackLayout Spacing="14">
 
-                        <!-- Group chats (2026-09-07) — a full mesh of ordinary pairwise sessions
-                             under the hood, see GroupChat's own remarks; listed separately from
-                             1:1 Sessions below since the two item shapes genuinely differ (a group
-                             has no single peer, just a member count/name). Kept as simple push
-                             navigation (OnGroupSelected) rather than folded into the adaptive
-                             list+detail split below — a scope call for this first pass, not a
-                             XAML limitation. -->
-                        <VerticalStackLayout Spacing="8" IsVisible="{Binding HasGroups}">
-                            <Label Text="Skupiny" FontAttributes="Bold" FontSize="10.5" TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}" />
-                            <CollectionView
-                                x:Name="GroupsView"
-                                ItemsSource="{Binding Groups}"
-                                SelectionMode="Single"
-                                SelectionChanged="OnGroupSelected">
-                                <CollectionView.ItemsLayout>
-                                    <LinearItemsLayout Orientation="Vertical" ItemSpacing="6" />
-                                </CollectionView.ItemsLayout>
-                                <CollectionView.ItemTemplate>
-                                    <DataTemplate x:DataType="vm:GroupChatListItem">
-                                        <Border Style="{StaticResource CardBorder}" Margin="0" Padding="10,8">
-                                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                                                <Border Grid.Column="0" WidthRequest="34" HeightRequest="34" Padding="0" StrokeShape="RoundRectangle 10" Stroke="Transparent" BackgroundColor="{AppThemeBinding Light={StaticResource AccentSoft}, Dark={StaticResource AccentSoftDark}}" VerticalOptions="Center">
-                                                    <Label Text="{Binding Initials}" FontFamily="SpectralSemibold" FontSize="10" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" HorizontalOptions="Center" VerticalOptions="Center" />
-                                                </Border>
-                                                <Label Grid.Column="1" Text="{Binding Name}" FontSize="11" FontAttributes="Bold" VerticalOptions="Center" />
-                                                <!-- Delete from THIS device's list only — see ChatListViewModel.DeleteGroupAsync's own remarks; distinct from "leave" (GroupChatPage's own 🚪 Opustit), which actually notifies the group. -->
-                                                <Button Grid.Column="2" Text="🗑" FontSize="10.5" Style="{StaticResource SecondaryButton}" WidthRequest="36" Padding="0" VerticalOptions="Center" Clicked="OnDeleteGroupClicked" />
-                                            </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </CollectionView.ItemTemplate>
-                            </CollectionView>
-                        </VerticalStackLayout>
-
-                        <Label
-                            Text="Zatím žádné chaty. Klepnutím na '+ Nový chat' jeden založte."
-                            IsVisible="{Binding IsEmpty}"
-                            Margin="0,32"
-                            HorizontalOptions="Center"
-                            TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}" />
-
-                        <CollectionView
-                            x:Name="SessionsView"
-                            ItemsSource="{Binding Sessions}"
-                            SelectionMode="Single"
-                            SelectionChanged="OnSessionSelected">
+                        <!-- ONE merged list (2026-11-21, user's own decision): a person is one row even when there is both an
+                             encrypted and an unencrypted chat with them — the badge shows which exist, and tapping a row that has
+                             both asks which one to open. Groups are their own rows. See ConversationRowItem. Per-chat actions
+                             (reset / delete from this device) moved behind the row's menu button. -->
+                        <CollectionView ItemsSource="{Binding Conversations}" SelectionMode="None">
                             <CollectionView.ItemsLayout>
                                 <LinearItemsLayout Orientation="Vertical" ItemSpacing="6" />
                             </CollectionView.ItemsLayout>
                             <CollectionView.ItemTemplate>
-                                <DataTemplate x:DataType="vm:ChatSessionItem">
+                                <DataTemplate x:DataType="vm:ConversationRowItem">
                                     <Border Style="{StaticResource CardBorder}" Margin="0" Padding="10,8">
-                                        <!-- Press-and-hold reveals the peer's Jméno Příjmení in place of the nick
-                                             (2026-10-09) — see ChatListPage.OnSessionPointerPressed. A pointer
-                                             recognizer, not a tap one, so the row's normal tap-to-open selection
-                                             is left alone. -->
+                                        <!-- Press-and-hold reveals the peer's Jméno Příjmení in place of the nick (2026-10-09) — see
+                                             ChatListPage.OnRowPointerPressed. The tap recognizer (not CollectionView selection) opens the
+                                             chat: selection stopped firing on Android once the pointer recognizer was added (2026-10-20). -->
                                         <Border.GestureRecognizers>
-                                            <PointerGestureRecognizer PointerPressed="OnSessionPointerPressed"
-                                                                      PointerReleased="OnSessionPointerReleased"
-                                                                      PointerExited="OnSessionPointerReleased" />
-                                            <!-- 2026-10-20: CollectionView's own SelectionChanged stopped firing for
-                                                 this row on Android (verified live on S23+/Android 16) once the
-                                                 PointerGestureRecognizer above was added — see OnSessionRowTapped's
-                                                 own remarks. This drives opening the chat directly instead. -->
-                                            <TapGestureRecognizer Tapped="OnSessionRowTapped" />
+                                            <PointerGestureRecognizer PointerPressed="OnRowPointerPressed"
+                                                                      PointerReleased="OnRowPointerReleased"
+                                                                      PointerExited="OnRowPointerReleased" />
+                                            <TapGestureRecognizer Tapped="OnConversationRowTapped" />
                                         </Border.GestureRecognizers>
                                         <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
                                             <Border Grid.Column="0" WidthRequest="34" HeightRequest="34" Padding="0" StrokeShape="RoundRectangle 17" Stroke="Transparent" BackgroundColor="{AppThemeBinding Light={StaticResource AccentSoft}, Dark={StaticResource AccentSoftDark}}" VerticalOptions="Center">
                                                 <Label Text="{Binding Initials}" FontFamily="SpectralSemibold" FontSize="10" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" HorizontalOptions="Center" VerticalOptions="Center" />
                                             </Border>
                                             <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="1">
-                                                <Label Text="{Binding ShownName}" FontSize="11" FontAttributes="Bold" />
-                                                <Label Text="{Binding LastActivityText}" FontSize="9" TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}" LineBreakMode="TailTruncation" />
-                                                <!-- 2.1 (2026-09-17): peer absent from the relay's ACTIVE directory (stale/dead
-                                                     registration) — paired with the same ↺ resync button every row already has. -->
+                                                <HorizontalStackLayout Spacing="6">
+                                                    <Label Text="{Binding ShownName}" FontSize="11" FontAttributes="Bold" LineBreakMode="TailTruncation" />
+                                                    <Label Text="{Binding KindBadge}" FontSize="9" VerticalOptions="Center" />
+                                                </HorizontalStackLayout>
+                                                <Label Text="{Binding Subtitle}" FontSize="9" LineBreakMode="TailTruncation" TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}" />
+                                                <!-- 2.1 (2026-09-17): peer absent from the relay's ACTIVE directory (stale/dead registration). -->
                                                 <Label Text="{Binding UnavailableText}" FontSize="8.5" IsVisible="{Binding IsUnavailable}"
                                                        TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}" />
                                             </VerticalStackLayout>
-                                            <!-- Reset/re-pair (2026-09-07) — recovery path for a session whose ratchet state has
-                                                 become genuinely undecryptable, see ChatListViewModel.ResetSessionAsync's own remarks. -->
-                                            <Button Grid.Column="2" Text="↺" Style="{StaticResource SecondaryButton}" WidthRequest="36" Padding="0" VerticalOptions="Center" Clicked="OnResetSessionClicked" />
-                                            <!-- Delete from THIS device's list only (2026-09-10) — see ChatListViewModel.DeleteSessionAsync's own remarks. -->
-                                            <Button Grid.Column="3" Text="🗑" FontSize="10.5" Style="{StaticResource SecondaryButton}" WidthRequest="36" Padding="0" VerticalOptions="Center" Clicked="OnDeleteSessionClicked" />
+                                            <Label Grid.Column="2" Text="{Binding TimeText}" FontSize="9" VerticalOptions="Center"
+                                                   TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}">
+                                                <Label.Triggers>
+                                                    <DataTrigger TargetType="Label" Binding="{Binding IsUnread}" Value="True">
+                                                        <Setter Property="Text" Value="&#x25CF; nové" />
+                                                        <Setter Property="FontAttributes" Value="Bold" />
+                                                        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                                                    </DataTrigger>
+                                                </Label.Triggers>
+                                            </Label>
+                                            <Button Grid.Column="3" Text="&#x22EF;" Style="{StaticResource SecondaryButton}" WidthRequest="36" Padding="0" VerticalOptions="Center"
+                                                    IsVisible="{Binding HasActions}" Clicked="OnRowMenuClicked" />
                                         </Grid>
                                     </Border>
                                 </DataTemplate>
                             </CollectionView.ItemTemplate>
                         </CollectionView>
+
+                        <Label
+                            Text="Zatím žádné chaty. Klepnutím na '+ Nový chat' nahoře jeden založte."
+                            IsVisible="{Binding IsEmpty}"
+                            Margin="0,32"
+                            HorizontalOptions="Center"
+                            TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}" />
+
 
                         <!-- Archive (2.3, 2026-09-14): chats/groups that lost all users, kept read-only.
                              Collapsed header (tap to expand); opening an item shows read-only history. -->

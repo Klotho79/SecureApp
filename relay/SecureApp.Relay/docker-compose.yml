@@ -23,6 +23,8 @@ services:
       # Public-internet callers only (LAN/VPN stay trusted by network position): /self-register needs a
       # recovery token, /activation/request the app-build secret. Both from the Pi's untracked .env.
       - SECUREAPP_REQUIRE_RECOVERY_TOKEN=${SECUREAPP_REQUIRE_RECOVERY_TOKEN:-false}
+      # 2026-11-22 (Verze B): a further device of a known e-mail needs proof of the account password — see Program.cs. ON by default.
+      - SECUREAPP_REQUIRE_ACCOUNT_PROOF=${SECUREAPP_REQUIRE_ACCOUNT_PROOF:-true}
       - SECUREAPP_APP_BUILD_SECRET=${SECUREAPP_APP_BUILD_SECRET:-}
       - SECUREAPP_RELAY_DB_PATH=/data/relay.db3
       - SECUREAPP_RELAY_LIBRARY_DIR=/data/library-files

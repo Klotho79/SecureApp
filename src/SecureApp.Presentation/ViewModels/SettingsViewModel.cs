@@ -28,6 +28,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly IMessageTransport _messageTransport;
     private readonly ISharedLibraryService _sharedLibraryService;
     private readonly IRelayAdminService _relayAdminService;
+    private readonly IPersonInviteService _personInviteService;
     private readonly IContactDirectoryService _contactDirectoryService;
     private readonly ISharedContactService _sharedContactService;
     private readonly IDiagnosticsReporter _diagnosticsReporter;
@@ -38,6 +39,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     private readonly IIdentityBackupService _identityBackupService;
     private readonly ILibraryTranslationService _libraryTranslationService;
     private readonly RolePreviewService _rolePreviewService;
+    private readonly IAnnouncementService _announcementService;
 
     private EventHandler<TransportConnectionState>? _connectionStateHandler;
     private IDispatcherTimer? _activationPollTimer;
@@ -298,6 +300,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         ILibraryTranslationService libraryTranslationService,
         IPiccRosterService piccRosterService,
         RolePreviewService rolePreviewService,
+        IPersonInviteService personInviteService,
+        IAnnouncementService announcementService,
         INativeAppInstaller? nativeAppInstaller = null,
         INativeUpdateDownloader? nativeUpdateDownloader = null)
     {
@@ -315,6 +319,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         _libraryTranslationService = libraryTranslationService ?? throw new ArgumentNullException(nameof(libraryTranslationService));
         _piccRosterService = piccRosterService ?? throw new ArgumentNullException(nameof(piccRosterService));
         _rolePreviewService = rolePreviewService ?? throw new ArgumentNullException(nameof(rolePreviewService));
+        _personInviteService = personInviteService ?? throw new ArgumentNullException(nameof(personInviteService));
+        _announcementService = announcementService ?? throw new ArgumentNullException(nameof(announcementService));
         _nativeAppInstaller = nativeAppInstaller;
         _nativeUpdateDownloader = nativeUpdateDownloader;
 
@@ -446,6 +452,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         RelayEndpointText = configuration?.EndpointUri?.ToString() ?? RelayDefaults.DefaultEndpoint;
         UpdateDownloadShareUrl(RelayEndpointText);
         IsRegistered = configuration?.AssignedDeviceId is not null;
+        await RefreshAccountBackupStateAsync();
+        await ApplyPendingInviteAsync(); // an invitation link that opened the app (2026-11-21) — prefills the e-mail
         IsConnected = _messageTransport.IsConnected;
         ConnectionStatusText = IsConnected ? "Připojeno" : "Odpojeno";
 
@@ -787,10 +795,29 @@ public sealed partial class SettingsViewModel : ObservableObject
             return;
         }
 
+        // Account password for the automatic identity backup (2026-11-21) — asked only while no backup exists/queued yet.
+        await RefreshAccountBackupStateAsync();
+        var needsPassword = NeedsAccountPassword;
+        if (needsPassword && ValidateNewAccountPassword() is { } passwordError)
+        {
+            RelayErrorMessage = passwordError;
+            return;
+        }
+
         IsBusyWithRelay = true;
         try
         {
-            _pendingActivationRequestId = await _messageTransport.RequestActivationAsync(endpoint, _currentUserService.Current.DisplayName, ActivationEmailText);
+            var accountProof = _pendingAccountProof;
+            _pendingAccountProof = null;
+            _pendingActivationRequestId = await _messageTransport.RequestActivationAsync(endpoint, _currentUserService.Current.DisplayName, ActivationEmailText, _activeInviteToken, accountProof);
+            ForgetInviteAfterActivationRequest();
+            if (needsPassword)
+            {
+                await Identity.AccountBackupState.SetPendingPassphraseAsync(AccountVault, AccountPasswordText);
+                AccountPasswordText = string.Empty;
+                AccountPasswordConfirmText = string.Empty;
+                NeedsAccountPassword = false;
+            }
             // 2026-10-08, user's own ask: this is the one place a device's email is already typed
             // in locally (previously sent to the relay's activation_requests table but never kept
             // here) — persist it onto the profile now so ARIM reconciliation has it to match against

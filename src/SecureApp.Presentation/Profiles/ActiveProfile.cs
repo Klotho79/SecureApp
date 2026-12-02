@@ -96,12 +96,27 @@ public static class ActiveProfile
     }
 
     /// <summary>Writes the chosen profile's pointer and relaunches the exe as a fresh process — see this class' own remarks on why a live hot-swap isn't attempted. Never returns (the caller's own process exits).</summary>
-    public static void SetActiveAndRestart(ProfileRegistry.Profile profile)
+    public static void SetActiveAndRestart(ProfileRegistry.Profile profile, (string Email, string Passphrase, bool RestoreExisting)? pendingAccountLogin = null, string? inviteToken = null)
     {
         Directory.CreateDirectory(BaseDirectory);
         File.WriteAllText(PointerPath, profile.FolderName);
-        Restart();
+        Restart(pendingAccountLogin, inviteToken);
     }
+
+    /// <summary>
+    /// 2026-11-21 — "log in with an existing account" on a new PC: the new profile's process must restore the
+    /// account's identity from the relay backup (e-mail + passphrase) before anything else mints a fresh one,
+    /// but the passphrase must never touch the disk — so it travels only in the child process's own environment
+    /// (read and cleared once by <c>App.CompletePendingAccountLoginAsync</c>).
+    /// </summary>
+    public const string PendingLoginEmailVariable = "SECUREAPP_PENDING_LOGIN_EMAIL";
+    public const string PendingLoginPassphraseVariable = "SECUREAPP_PENDING_LOGIN_PASSPHRASE";
+
+    /// <summary>"restore" = log in to an existing account (restore its identity); anything else = a brand-new account whose password only has to be remembered for the automatic backup.</summary>
+    public const string PendingLoginModeVariable = "SECUREAPP_PENDING_LOGIN_MODE";
+
+    /// <summary>2026-11-21 — a person-invitation token pasted while creating the profile (see <c>IPersonInviteService</c>): the first launch sends it with the activation request, so a brand-new account is approved at once. Same environment-only hand-off as the e-mail/password.</summary>
+    public const string PendingLoginInviteVariable = "SECUREAPP_PENDING_LOGIN_INVITE";
 
     /// <summary>Logout — clears the pointer and relaunches, landing back on <see cref="Views.ProfileLoginPage"/>.</summary>
     public static void ClearAndRestart()
@@ -110,11 +125,22 @@ public static class ActiveProfile
         Restart();
     }
 
-    private static void Restart()
+    private static void Restart((string Email, string Passphrase, bool RestoreExisting)? pendingAccountLogin = null, string? inviteToken = null)
     {
         var exePath = Environment.ProcessPath;
         if (!string.IsNullOrEmpty(exePath))
-            Process.Start(exePath);
+        {
+            var startInfo = new ProcessStartInfo(exePath) { UseShellExecute = false };
+            if (pendingAccountLogin is { } login)
+            {
+                startInfo.Environment[PendingLoginEmailVariable] = login.Email;
+                startInfo.Environment[PendingLoginPassphraseVariable] = login.Passphrase;
+                startInfo.Environment[PendingLoginModeVariable] = login.RestoreExisting ? "restore" : "register";
+                if (!string.IsNullOrWhiteSpace(inviteToken))
+                    startInfo.Environment[PendingLoginInviteVariable] = inviteToken;
+            }
+            Process.Start(startInfo);
+        }
         Environment.Exit(0);
     }
 }

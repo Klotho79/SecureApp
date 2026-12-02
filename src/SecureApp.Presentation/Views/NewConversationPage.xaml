@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentPage
+    x:Class="SecureApp.Presentation.Views.NewConversationPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:vm="clr-namespace:SecureApp.Presentation.ViewModels"
+    xmlns:controls="clr-namespace:SecureApp.Presentation.Controls"
+    x:DataType="vm:NewConversationViewModel"
+    Title="Nový chat">
+
+    <!-- The one "new chat" screen (2026-11-21, user's own ask): replaces the separate "+ Nový chat", "+ Nová skupina"
+         and "Nešifrované chaty" entry points. One tick-box decides encrypted vs. unencrypted; one person ticked is a
+         chat of two, several is a group. See NewConversationViewModel for which flow runs for which combination. -->
+    <ScrollView>
+        <VerticalStackLayout Padding="20" Spacing="12">
+
+            <Label Text="{Binding ErrorText}" IsVisible="{Binding HasError}" LineBreakMode="WordWrap"
+                   TextColor="{AppThemeBinding Light={StaticResource Danger}, Dark={StaticResource DangerDark}}" />
+            <controls:DelayedActivityIndicator IsBusy="{Binding IsBusy}" HorizontalOptions="Center" />
+
+            <Border Style="{StaticResource CardBorder}">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="Nový chat" Style="{StaticResource SectionHeader}" Margin="0" />
+
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" IsVisible="{Binding ShowEncryptionChoice}">
+                        <CheckBox Grid.Column="0" IsChecked="{Binding IsEncrypted}" VerticalOptions="Center" />
+                        <Label Grid.Column="1" Text="🔒 Šifrovaný (end-to-end)" FontAttributes="Bold" FontSize="12" VerticalOptions="Center">
+                            <Label.GestureRecognizers>
+                                <TapGestureRecognizer Command="{Binding ToggleEncryptedCommand}" />
+                            </Label.GestureRecognizers>
+                        </Label>
+                    </Grid>
+                    <Label Text="{Binding EncryptionHint}" FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
+
+                    <Label Text="Kdo se chatu zúčastní" FontAttributes="Bold" Margin="0,8,0,0" />
+                    <Label Text="{Binding SelectionSummary}" FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
+
+                    <!-- Encrypted: the relay's member directory. -->
+                    <VerticalStackLayout Spacing="8" IsVisible="{Binding IsEncrypted}">
+                        <controls:DelayedActivityIndicator IsBusy="{Binding Group.IsLoadingMembers}" HorizontalOptions="Center" />
+                        <Label Text="Zatím tu nikdo není — buď jsi jediný aktivovaný, nebo se ostatní ještě nepřipojili." FontSize="9.5" TextColor="Gray" IsVisible="{Binding Group.HasNoMembers}" />
+                        <CollectionView ItemsSource="{Binding Group.Members}" SelectionMode="None">
+                            <CollectionView.ItemsLayout>
+                                <LinearItemsLayout Orientation="Vertical" ItemSpacing="4" />
+                            </CollectionView.ItemsLayout>
+                            <CollectionView.ItemTemplate>
+                                <DataTemplate x:DataType="vm:SelectableMemberItem">
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Padding="0,4">
+                                        <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" />
+                                        <Label Grid.Column="1" Text="{Binding DisplayName}" VerticalOptions="Center" FontSize="12" />
+                                    </Grid>
+                                </DataTemplate>
+                            </CollectionView.ItemTemplate>
+                        </CollectionView>
+                    </VerticalStackLayout>
+
+                    <!-- Unencrypted: the relay's people (a person, not a device). -->
+                    <VerticalStackLayout Spacing="8" IsVisible="{Binding IsPlain}">
+                        <CollectionView ItemsSource="{Binding Plain.People}" SelectionMode="None">
+                            <CollectionView.ItemsLayout>
+                                <LinearItemsLayout Orientation="Vertical" ItemSpacing="4" />
+                            </CollectionView.ItemsLayout>
+                            <CollectionView.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PlainPersonItem">
+                                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" Padding="0,4">
+                                        <CheckBox Grid.Column="0" IsChecked="{Binding IsSelected}" />
+                                        <Label Grid.Column="1" Text="{Binding DisplayName}" VerticalOptions="Center" FontSize="12" />
+                                    </Grid>
+                                </DataTemplate>
+                            </CollectionView.ItemTemplate>
+                        </CollectionView>
+                    </VerticalStackLayout>
+
+                    <Entry Text="{Binding TitleText}" Placeholder="Název skupiny (nepovinný)" IsVisible="{Binding IsGroupSelection}" />
+
+                    <Button Text="{Binding CreateButtonText}" Command="{Binding CreateCommand}" />
+                </VerticalStackLayout>
+            </Border>
+
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

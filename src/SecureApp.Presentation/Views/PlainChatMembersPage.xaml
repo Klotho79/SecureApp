@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentPage
+    x:Class="SecureApp.Presentation.Views.PlainChatMembersPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:vm="clr-namespace:SecureApp.Presentation.ViewModels"
+    xmlns:domain="clr-namespace:SecureApp.Domain.ValueObjects;assembly=SecureApp.Domain"
+    xmlns:controls="clr-namespace:SecureApp.Presentation.Controls"
+    x:DataType="vm:PlainChatMembersViewModel"
+    Title="{Binding Title}">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="20" Spacing="12">
+
+            <Label Text="{Binding StatusErrorMessage}" IsVisible="{Binding HasStatusError}" LineBreakMode="WordWrap"
+                   TextColor="{AppThemeBinding Light={StaticResource Danger}, Dark={StaticResource DangerDark}}" />
+            <controls:DelayedActivityIndicator IsBusy="{Binding IsBusy}" HorizontalOptions="Center" />
+
+            <Border Style="{StaticResource CardBorder}">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="Členové" Style="{StaticResource SectionHeader}" Margin="0" />
+                    <CollectionView ItemsSource="{Binding Members}" SelectionMode="None">
+                        <CollectionView.ItemsLayout>
+                            <LinearItemsLayout Orientation="Vertical" ItemSpacing="4" />
+                        </CollectionView.ItemsLayout>
+                        <CollectionView.ItemTemplate>
+                            <DataTemplate x:DataType="vm:PlainMemberItem">
+                                <Grid ColumnDefinitions="*,Auto" Padding="0,2">
+                                    <Label Grid.Column="0" Text="{Binding Name}" VerticalOptions="Center" FontSize="12" />
+                                    <Button Grid.Column="1" Text="✕" FontSize="10.5" Style="{StaticResource SecondaryButton}" WidthRequest="40" Padding="0"
+                                            IsVisible="{Binding CanRemove}" Clicked="OnRemoveClicked" />
+                                </Grid>
+                            </DataTemplate>
+                        </CollectionView.ItemTemplate>
+                    </CollectionView>
+                </VerticalStackLayout>
+            </Border>
+
+            <Border Style="{StaticResource CardBorder}" IsVisible="{Binding CanManage}">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="Název skupiny" Style="{StaticResource SectionHeader}" Margin="0" />
+                    <Entry Text="{Binding RenameText}" Placeholder="Název skupiny" MaxLength="100" />
+                    <Button Text="Přejmenovat" Command="{Binding RenameCommand}" Style="{StaticResource SecondaryButton}" />
+                    <Label Text="{Binding RenameStatusText}" IsVisible="{Binding HasRenameStatus}" FontSize="9.5" LineBreakMode="WordWrap" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Border Style="{StaticResource CardBorder}" IsVisible="{Binding ShowAddable}">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="Přidat do skupiny" Style="{StaticResource SectionHeader}" Margin="0" />
+                    <CollectionView ItemsSource="{Binding Addable}" SelectionMode="None">
+                        <CollectionView.ItemsLayout>
+                            <LinearItemsLayout Orientation="Vertical" ItemSpacing="4" />
+                        </CollectionView.ItemsLayout>
+                        <CollectionView.ItemTemplate>
+                            <DataTemplate x:DataType="domain:PlainChatPerson">
+                                <Grid ColumnDefinitions="*,Auto" Padding="0,2">
+                                    <Label Grid.Column="0" Text="{Binding DisplayName}" VerticalOptions="Center" FontSize="12" />
+                                    <Button Grid.Column="1" Text="+ Přidat" FontSize="10.5" Style="{StaticResource SecondaryButton}" Clicked="OnAddClicked" />
+                                </Grid>
+                            </DataTemplate>
+                        </CollectionView.ItemTemplate>
+                    </CollectionView>
+                </VerticalStackLayout>
+            </Border>
+
+            <Button Text="Opustit chat" Style="{StaticResource SecondaryButton}" Clicked="OnLeaveClicked" />
+            <Label Text="Opuštěním zmizí chat ze všech vašich zařízení. Ostatním zůstane." FontSize="9.5" TextColor="Gray" HorizontalOptions="Center" />
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

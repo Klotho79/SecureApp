@@ -110,6 +110,8 @@ public partial class App : Application
 		// be listening well before any notification could possibly be tapped.
 		Notifications.NativeNotificationRouter.NotificationTapped += OnNativeNotificationTapped;
 		Notifications.PendingWidgetRouteRouter.RouteRequested += OnWidgetRouteRequested;
+		// Person invitation link tapped while the app is already running (2026-11-21) — see PendingJoinInvite.
+		Invitations.PendingJoinInvite.Received += OnJoinInviteReceived;
 
 		// 2026-09-06 pairing simplification: whichever side is online when the other calls
 		// CreateSessionAsync now gets the invite delivered automatically (see
@@ -146,6 +148,23 @@ public partial class App : Application
 			// first "wins" the actual decrypt, opening that thread later just shows what's already
 			// in local storage.
 			transport.EnvelopeReceived += OnEnvelopeReceived;
+
+			// 2026-11-21 unencrypted chat: the relay pushes "plain-chat-changed" for a new message — raise a notification
+			// when that chat isn't the one on screen (see OnPlainChatChanged). Subscribed for the app's whole lifetime.
+			transport.PlainChatChanged += OnPlainChatChanged;
+
+			// 2026-11-28 admin announcements: the relay nudges every device when one is published; the presenter
+			// fetches what is pending and shows it (window in front, OS notification in the background).
+			transport.AnnouncementsChanged += (_, _) =>
+			{
+				if (IPlatformApplication.Current?.Services is { } announcementServices)
+					_ = Infrastructure.AnnouncementPresenter.CheckAsync(announcementServices);
+			};
+
+			// 2026-12-02 duty roster: the relay pushes "duty-changed" on every sign-up/confirmation; an open page reloads and
+			// Admin/Modifier devices refresh their local xlsx copy.
+			transport.DutyChanged += (_, _) =>
+				IPlatformApplication.Current?.Services.GetService<Duty.DutyCalendarService>()?.OnRelayChanged();
 		}
 
 		// 2026-09-07: two rounds of direct user feedback, both pointing the same direction — the
@@ -163,6 +182,11 @@ public partial class App : Application
 		// the earlier connected-only resync sweep: it runs for the app's whole foreground lifetime,
 		// checks IsConnected on every tick, and reconnects the moment it can — no user action
 		// anywhere in it.
+		// 2026-11-21 "log in with an existing account" (ProfileLoginPage): started BEFORE the supervisor so the
+		// account's identity is restored before anything else can mint a fresh one on this new profile; the
+		// supervisor waits for it (see the loop's own check).
+		_pendingAccountLogin = CompletePendingAccountLoginAsync();
+
 		_ = RunConnectionSupervisorLoopAsync();
 
 		// 2026-09-11 perf: open (and migrate) the SQLCipher database once, up front, in the
@@ -370,6 +394,77 @@ public partial class App : Application
 	/// <see cref="_staleSessionSweepInterval"/> regardless, also sweep for any pairwise session stuck
 	/// mid-resync (see <see cref="RunStaleSessionSweepAsync"/>).
 	/// </summary>
+	private static Task? _pendingAccountLogin;
+
+	/// <summary>
+	/// First launch of a profile created by "Přihlásit se existujícím účtem" (2026-11-21): the credentials arrive in
+	/// this process's environment (never on disk — see <see cref="Profiles.ActiveProfile.PendingLoginEmailVariable"/>).
+	/// Restores the account's chat identity from the relay backup, then requests activation with the account's e-mail
+	/// — the relay approves a known e-mail instantly, and the supervisor's own ResumePendingActivationAsync finishes
+	/// registering. A failed restore (e.g. an identity was already minted) still activates, just with a fresh identity.
+	/// </summary>
+	private static async Task CompletePendingAccountLoginAsync()
+	{
+		var email = Environment.GetEnvironmentVariable(Profiles.ActiveProfile.PendingLoginEmailVariable);
+		var passphrase = Environment.GetEnvironmentVariable(Profiles.ActiveProfile.PendingLoginPassphraseVariable);
+		var restoreExisting = Environment.GetEnvironmentVariable(Profiles.ActiveProfile.PendingLoginModeVariable) == "restore";
+		var inviteToken = Environment.GetEnvironmentVariable(Profiles.ActiveProfile.PendingLoginInviteVariable);
+		Environment.SetEnvironmentVariable(Profiles.ActiveProfile.PendingLoginEmailVariable, null);
+		Environment.SetEnvironmentVariable(Profiles.ActiveProfile.PendingLoginPassphraseVariable, null);
+		Environment.SetEnvironmentVariable(Profiles.ActiveProfile.PendingLoginModeVariable, null);
+		Environment.SetEnvironmentVariable(Profiles.ActiveProfile.PendingLoginInviteVariable, null);
+		if (string.IsNullOrWhiteSpace(email) || string.IsNullOrEmpty(passphrase)) return;
+
+		try
+		{
+			var services = IPlatformApplication.Current?.Services;
+			if (services is null) return;
+			using var scope = services.CreateScope();
+			var vault = scope.ServiceProvider.GetRequiredService<ISecureVaultKeyStore>();
+
+			// A brand-new account: nothing to restore — just remember the password until the device is registered,
+			// then EnsureAccountBackupAsync uploads the encrypted backup by itself (the user never "backs up").
+			// Without an invitation that is all (the person finishes with Nastavení → Aktivovat, and an admin approves);
+			// WITH one (2026-11-21) the activation request goes out right away and the relay approves it on the spot.
+			if (!restoreExisting)
+			{
+				await Identity.AccountBackupState.SetPendingPassphraseAsync(vault, passphrase);
+				if (string.IsNullOrWhiteSpace(inviteToken)) return;
+			}
+
+			var settings = scope.ServiceProvider.GetRequiredService<ITransportSettingsRepository>();
+			var endpoint = (await settings.GetAsync())?.EndpointUri ?? new Uri(Transport.RelayDefaults.DefaultEndpoint);
+
+			string? accountProof = null;
+			if (restoreExisting)
+			{
+				try
+				{
+					await scope.ServiceProvider.GetRequiredService<IIdentityBackupService>().RestoreFromRelayAsync(endpoint, email, passphrase);
+					// The backup this identity came from is on the relay already — nothing to upload later. (Not marked
+					// after a FAILED restore: uploading a fresh identity under the same e-mail+password would overwrite it.)
+					await Identity.AccountBackupState.MarkDoneAsync(vault, email);
+					// Verze B: the relay approves a further device of a known e-mail only against this proof of the password.
+					accountProof = Identity.IdentityBackupService.ComputeLookupKey(email, passphrase);
+				}
+				catch (Exception ex)
+				{
+					AppLog.Warning(nameof(CompletePendingAccountLoginAsync), "restoring the account identity failed — activating with a new identity instead", ex);
+				}
+			}
+
+			var currentUser = scope.ServiceProvider.GetRequiredService<ICurrentUserService>();
+			await currentUser.InitializeAsync();
+			await currentUser.UpdateProfileAsync(null, null, null, email);
+			var displayName = string.IsNullOrWhiteSpace(currentUser.Current.DisplayName) ? email : currentUser.Current.DisplayName;
+			await scope.ServiceProvider.GetRequiredService<IMessageTransport>().RequestActivationAsync(endpoint, displayName, email, inviteToken, accountProof);
+		}
+		catch (Exception ex)
+		{
+			AppLog.Warning(nameof(CompletePendingAccountLoginAsync), "account login after restart failed — the user can still use Nastavení → Aktivovat", ex);
+		}
+	}
+
 	private static async Task RunConnectionSupervisorLoopAsync()
 	{
 		try { Connectivity.Current.ConnectivityChanged += (_, _) => RequestImmediateReconnect(); }
@@ -382,6 +477,9 @@ public partial class App : Application
 		{
 			try
 			{
+				if (_pendingAccountLogin is { IsCompleted: false } pendingLogin)
+					await pendingLogin; // restore + activation request first (CompletePendingAccountLoginAsync never throws)
+
 				var services = IPlatformApplication.Current?.Services;
 				var transport = services?.GetService<IMessageTransport>();
 
@@ -515,6 +613,10 @@ public partial class App : Application
 			await currentUser.InitializeAsync();
 			var email = currentUser.Current.Email?.Trim();
 			if (string.IsNullOrEmpty(email)) return;
+			// Same plausibility rule the relay applies to POST /me/email. Without it a profile e-mail the relay rejects (e.g. a
+			// typo like "jmeno@seznam") was re-sent on every tick — the relay log showed ~2 rejected POSTs a minute (2026-11-22).
+			var at = email.IndexOf('@');
+			if (at <= 0 || email.IndexOf('.', at) <= at + 1 || email.Length > 200 || email.Contains(' ')) return;
 
 			var key = Profiles.ActiveProfile.PrefKey(PublishedEmailPreferenceKey);
 			if (string.Equals(Microsoft.Maui.Storage.Preferences.Default.Get(key, string.Empty), email, StringComparison.OrdinalIgnoreCase)) return;
@@ -529,6 +631,58 @@ public partial class App : Application
 		}
 	}
 
+	/// <summary>
+	/// Automatic account backup (2026-11-21, user: "at to udela automaticky appka"): once this device is registered with
+	/// the relay and the account password typed at registration is waiting in the vault, uploads the encrypted identity
+	/// backup (relay only) and forgets the password. A failure just means the next background pass tries again.
+	/// </summary>
+	private static async Task EnsureAccountBackupAsync(IServiceProvider services)
+	{
+		try
+		{
+			using var scope = services.CreateScope();
+			var vault = scope.ServiceProvider.GetRequiredService<ISecureVaultKeyStore>();
+			if (await Identity.AccountBackupState.GetPendingPassphraseAsync(vault) is not { } passphrase) return;
+
+			var settings = scope.ServiceProvider.GetRequiredService<ITransportSettingsRepository>();
+			if ((await settings.GetAsync())?.AssignedDeviceId is null) return; // not registered yet
+
+			var currentUser = scope.ServiceProvider.GetRequiredService<ICurrentUserService>();
+			await currentUser.InitializeAsync();
+			var email = currentUser.Current.Email?.Trim();
+			if (string.IsNullOrEmpty(email)) return;
+
+			await scope.ServiceProvider.GetRequiredService<IIdentityBackupService>().BackupToRelayAsync(email, passphrase);
+		}
+		catch (Exception ex)
+		{
+			AppLog.Warning(nameof(EnsureAccountBackupAsync), "automatic account backup failed — retried on the next pass", ex);
+		}
+	}
+
+	private static DateTimeOffset _lastChatHistoryBackupUtc = DateTimeOffset.MinValue;
+	private static readonly TimeSpan _chatHistoryBackupInterval = TimeSpan.FromMinutes(30);
+
+	/// <summary>
+	/// Verze B (2026-11-22): keeps the sealed copy of the encrypted-chat history on the relay current — at most every
+	/// 30 minutes, phones only, and only once the account password has been typed on this device (that is what makes the
+	/// key available). Never throws; the next pass simply tries again.
+	/// </summary>
+	private static async Task RunBackgroundChatHistoryBackupAsync(IServiceProvider services)
+	{
+		if (!ChatPlatform.IsEncryptedChatSupported) return;
+		if (DateTimeOffset.UtcNow - _lastChatHistoryBackupUtc < _chatHistoryBackupInterval) return;
+		_lastChatHistoryBackupUtc = DateTimeOffset.UtcNow;
+		try
+		{
+			await services.GetRequiredService<IChatHistoryBackupService>().BackupAsync();
+		}
+		catch (Exception ex)
+		{
+			AppLog.Warning(nameof(RunBackgroundChatHistoryBackupAsync), "chat history backup failed — retried later", ex);
+		}
+	}
+
 	private static int _backgroundJobsRunning;
 
 	private static async Task RunBackgroundJobsAsync(IServiceProvider services)
@@ -537,6 +691,10 @@ public partial class App : Application
 		{
 			await SeedProfileFromRegistrationAsync(services);
 			await PublishOwnEmailAsync(services);
+			// Not awaited: the window waits for the person, and the other background jobs must not wait with it.
+			_ = Infrastructure.AnnouncementPresenter.CheckAsync(services);
+			await EnsureAccountBackupAsync(services);
+				await RunBackgroundChatHistoryBackupAsync(services);
 			await RunBackgroundOpicentrumSyncAsync(services);
 			await RunBackgroundStaffingGapCheckAsync(services);
 			await RunBackgroundOpicentrumRosterBoardPublishAsync(services);
@@ -2194,9 +2352,17 @@ public partial class App : Application
 		var window = new Window(new AppShell());
 
 		// Backgrounded with a chat still open must still notify; returning to it clears what's now seen.
-		window.Stopped += (_, _) => Notifications.ActiveChatThread.OnAppStopped();
+		window.Stopped += (_, _) =>
+		{
+			Infrastructure.AnnouncementPresenter.IsForeground = false;
+			Notifications.ActiveChatThread.OnAppStopped();
+		};
 		window.Resumed += (_, _) =>
 		{
+			Infrastructure.AnnouncementPresenter.IsForeground = true;
+			// 2026-11-28: an admin announcement that arrived meanwhile opens as soon as the app is back in front.
+			if (IPlatformApplication.Current?.Services is { } announcementServices)
+				_ = Infrastructure.AnnouncementPresenter.CheckAsync(announcementServices);
 			Notifications.ActiveChatThread.OnAppResumed();
 			RequestImmediateReconnect(); // opened the app: don't make the user wait out a backoff
 			ScreenCaptureGuard.Refresh(); // the OS window may have been recreated without our flag
@@ -2236,6 +2402,11 @@ public partial class App : Application
 			if (Notifications.PendingWidgetRouteRouter.ConsumePendingRoute() is { } pendingRoute)
 				NavigateToRoute(pendingRoute);
 
+			// Person invitation (2026-11-21), COLD case: the invitation link launched the app, so MainActivity stored the
+			// token before anything could listen. Settings is where the invitation is picked up and the account created.
+			if (Invitations.PendingJoinInvite.Get() is not null)
+				OnJoinInviteReceived();
+
 			// Background messaging (2026-09-26): explain + offer the battery setting if it's still off.
 			// Delayed so it doesn't collide with the first-launch notification-permission prompt.
 			window.Dispatcher.DispatchDelayed(TimeSpan.FromSeconds(4), async () =>
@@ -2257,6 +2428,23 @@ public partial class App : Application
 
 	private static void OnNativeNotificationTapped(Guid notificationId) => NavigateToNotificationDetail(notificationId);
 	private static void OnWidgetRouteRequested(string route) => NavigateToRoute(route);
+
+	/// <summary>An invitation arrived (deep link): show Settings, where its SettingsViewModel picks the stored token up on load. The tab switch is posted to the UI thread — the Activity raises this on its own.</summary>
+	private static void OnJoinInviteReceived()
+	{
+		MainThread.BeginInvokeOnMainThread(async () =>
+		{
+			try
+			{
+				if (Shell.Current is { } shell)
+					await shell.GoToAsync("//SettingsTab", animate: false);
+			}
+			catch (Exception ex)
+			{
+				AppLog.Warning(nameof(OnJoinInviteReceived), "opening Settings for an invitation failed", ex);
+			}
+		});
+	}
 
 	private static void NavigateToRoute(string route)
 	{
@@ -2303,6 +2491,54 @@ public partial class App : Application
 		}
 	}
 
+	/// <summary>
+	/// A message arrived in an UNENCRYPTED chat (2026-11-21). Nothing to decrypt or store — the relay holds the text — so
+	/// this only decides whether to notify: not when that chat is on screen, not for the user's own messages (sent from
+	/// another of their devices), and at most once per message (<see cref="Notifications.PlainChatReadState"/>'s
+	/// "notified" cursor). With no cursor yet (a chat first seen on this device) only the newest message counts — a push
+	/// means ONE new message, and the old history must never become a notification flood.
+	/// </summary>
+	private static async void OnPlainChatChanged(object? sender, Guid chatId)
+	{
+		try
+		{
+			if (Notifications.ActiveChatThread.IsPlainOpen(chatId)) return;
+			var services = IPlatformApplication.Current?.Services;
+			if (services is null) return;
+			using var scope = services.CreateScope();
+
+			if (scope.ServiceProvider.GetService<IRemoteConfigService>() is { } config
+				&& !await config.GetFlagAsync("plain_chat_enabled", defaultValue: true))
+				return;
+
+			var plain = scope.ServiceProvider.GetRequiredService<IPlainChatService>();
+			var after = Math.Max(Notifications.PlainChatReadState.GetRead(chatId), Notifications.PlainChatReadState.GetNotified(chatId));
+			var messages = await plain.GetMessagesAsync(chatId, after);
+			var fresh = after == 0 ? messages.TakeLast(1).ToList() : messages.Where(m => m.Seq > after).ToList();
+			if (fresh.Count == 0) return;
+
+			Notifications.PlainChatReadState.MarkNotified(chatId, fresh.Max(m => m.Seq));
+			var incoming = fresh.Where(m => !m.IsMine).ToList();
+			if (incoming.Count == 0) return;
+
+			var last = incoming[^1];
+			var chat = (await plain.ListChatsAsync()).FirstOrDefault(c => c.Id == chatId);
+			var preview = incoming.Count > 1 ? $"{incoming.Count} nových zpráv, naposledy: {last.Body}" : last.Body;
+			await Notifications.NotificationPublisher.PublishPlainChatMessageAsync(
+				scope.ServiceProvider.GetRequiredService<INotificationRepository>(),
+				chat?.DisplayTitle ?? last.SenderName,
+				last.SenderName,
+				preview,
+				chatId,
+				chat?.IsGroup ?? false,
+				scope.ServiceProvider.GetService<INativeNotificationService>());
+		}
+		catch (Exception ex)
+		{
+			AppLog.Warning(nameof(OnPlainChatChanged), "notifying about an unencrypted chat message failed", ex);
+		}
+	}
+
 	private static async Task<string?> ResolveNotificationRouteAsync(Guid notificationId)
 	{
 		var services = IPlatformApplication.Current?.Services;
@@ -2314,6 +2550,9 @@ public partial class App : Application
 		// Same tab-highlight bug/fix as the widget's own Rozpis card — see WorkplaceRoute's own remarks.
 		if (notification.Category == NotificationCategory.Schedule)
 			return WorkplaceRoute(nameof(Views.WorkplacePage));
+
+		if (notification.RelatedPlainChatId is { } plainChatId)
+			return $"{nameof(Views.PlainChatPage)}?chatId={plainChatId}&group={notification.Category == NotificationCategory.Group}&title={Uri.EscapeDataString(notification.Title)}";
 
 		if (notification.RelatedGroupChatId is { } groupChatId)
 		{

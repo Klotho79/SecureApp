@@ -197,6 +197,11 @@ public static class MauiProgram
 		// TaskScheduler unhandled-exception hooks can resolve the exact same instance every time.
 		builder.Services.AddSingleton<IDiagnosticsReporter, HttpDiagnosticsReporter>();
 
+		// Remote config / feature flags (2026-11-21, plans/ACCOUNTS_MULTIDEVICE_PLAN.md Milestone F) —
+		// singleton so its in-memory GET /config cache is shared by every caller instead of each
+		// resolving its own, same reasoning as ISharedLibraryService above.
+		builder.Services.AddSingleton<IRemoteConfigService, SecureApp.Presentation.Configuration.HttpRemoteConfigService>();
+
 		// Logbook catalog sync (2026-09-10) — same registration shape again.
 		builder.Services.AddSingleton<ILogbookCatalogSyncService, HttpLogbookCatalogSyncService>();
 
@@ -206,6 +211,7 @@ public static class MauiProgram
 
 		// Identity backup/restore (2026-09-29, disaster recovery — see IIdentityBackupService's own remarks).
 		builder.Services.AddSingleton<IIdentityBackupService, SecureApp.Presentation.Identity.IdentityBackupService>();
+		builder.Services.AddSingleton<IChatHistoryBackupService, SecureApp.Presentation.Identity.ChatHistoryBackupService>();
 
 		// Document download audit log (2026-09-30 — see IDocumentDownloadLogService's own remarks).
 		builder.Services.AddSingleton<IDocumentDownloadLogService, SecureApp.Presentation.Rendering.HttpDocumentDownloadLogService>();
@@ -273,12 +279,35 @@ public static class MauiProgram
 		// Milestone 5 (E2EE Chat) UI.
 		builder.Services.AddTransient<ChatListViewModel>();
 		builder.Services.AddTransient<ChatListPage>();
+		// The three "create a chat" flows are no longer pages of their own — NewConversationPage (one "+ Nový chat"
+		// screen, 2026-11-21) composes their view models.
 		builder.Services.AddTransient<NewChatViewModel>();
-		builder.Services.AddTransient<NewChatPage>();
+		builder.Services.AddTransient<NewConversationViewModel>();
+		builder.Services.AddTransient<NewConversationPage>();
+		builder.Services.AddSingleton<INoticeService, SecureApp.Presentation.Transport.HttpNoticeService>();
+		builder.Services.AddTransient<NoticeBoardViewModel>();
+		builder.Services.AddTransient<NoticeBoardPage>();
+		builder.Services.AddTransient<NoticeEditViewModel>();
+		builder.Services.AddTransient<NoticeEditPage>();
+		builder.Services.AddTransient<NoticeStructureViewModel>();
+		builder.Services.AddTransient<NoticeStructurePage>();
+
+		// Unencrypted chat (2026-11-21, plans/ACCOUNTS_MULTIDEVICE_PLAN.md Milestone C) — server-stored, shared by every
+		// device of a person; listed in ChatListPage next to the encrypted chats, so it only exists where chat does (Android/iOS).
+		builder.Services.AddSingleton<IPlainChatService, SecureApp.Presentation.Transport.HttpPlainChatService>();
+		builder.Services.AddSingleton<IPersonInviteService, SecureApp.Presentation.Transport.HttpPersonInviteService>();
+		builder.Services.AddSingleton<IAnnouncementService, SecureApp.Presentation.Transport.HttpAnnouncementService>();
+		builder.Services.AddSingleton<SecureApp.Presentation.Duty.DutyCalendarService>();
+		builder.Services.AddTransient<DutyCalendarViewModel>();
+		builder.Services.AddTransient<DutyCalendarPage>();
+		builder.Services.AddTransient<NewPlainChatViewModel>();
+		builder.Services.AddTransient<PlainChatViewModel>();
+		builder.Services.AddTransient<PlainChatPage>();
+		builder.Services.AddTransient<PlainChatMembersViewModel>();
+		builder.Services.AddTransient<PlainChatMembersPage>();
 
 		// Group chats (2026-09-07) — see GroupChat's own remarks for the design.
 		builder.Services.AddTransient<NewGroupViewModel>();
-		builder.Services.AddTransient<NewGroupPage>();
 		builder.Services.AddTransient<GroupChatViewModel>();
 		builder.Services.AddTransient<GroupChatPage>();
 		builder.Services.AddTransient<ChatViewModel>();

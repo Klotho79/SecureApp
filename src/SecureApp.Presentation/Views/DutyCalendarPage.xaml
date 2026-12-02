@@ -1,0 +1,87 @@
+﻿<?xml version="1.0" encoding="UTF-8" ?>
+<ContentPage
+    x:Class="SecureApp.Presentation.Views.DutyCalendarPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:vm="clr-namespace:SecureApp.Presentation.ViewModels"
+    x:DataType="vm:DutyCalendarViewModel"
+    Title="Robotická operativa">
+
+    <ContentPage.Resources>
+        <DataTemplate x:Key="DayTemplate" x:DataType="vm:DutyDayItem">
+            <Border Style="{StaticResource CardBorder}" Margin="0,0,0,8" Padding="12,8">
+                <Border.Triggers>
+                    <DataTrigger TargetType="Border" Binding="{Binding Tone}" Value="Mine">
+                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource SuccessSoft}, Dark={StaticResource SuccessSoftDark}}" />
+                    </DataTrigger>
+                    <DataTrigger TargetType="Border" Binding="{Binding Tone}" Value="Pending">
+                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource WarnSoft}, Dark={StaticResource WarnSoftDark}}" />
+                    </DataTrigger>
+                    <DataTrigger TargetType="Border" Binding="{Binding Tone}" Value="Taken">
+                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource InfoSoft}, Dark={StaticResource InfoSoftDark}}" />
+                    </DataTrigger>
+                    <DataTrigger TargetType="Border" Binding="{Binding Tone}" Value="Blocked">
+                        <Setter Property="Opacity" Value="0.55" />
+                    </DataTrigger>
+                </Border.Triggers>
+                <Grid ColumnDefinitions="96,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="6">
+                    <VerticalStackLayout Grid.Column="0" Spacing="0" VerticalOptions="Center">
+                        <Label Text="{Binding DayText}" FontAttributes="Bold" FontSize="13" />
+                        <Label Text="{Binding Specialty}" FontSize="9.5" TextColor="Gray" LineBreakMode="TailTruncation" />
+                    </VerticalStackLayout>
+                    <Label Grid.Column="1" Text="{Binding Status}" FontSize="13" VerticalOptions="Center" LineBreakMode="WordWrap" />
+                    <FlexLayout Grid.Row="1" Grid.ColumnSpan="2" Wrap="Wrap" JustifyContent="End">
+                        <Button Text="Zapsat mě" FontSize="12" Padding="12,0" HeightRequest="34" Margin="4,0,0,0" IsVisible="{Binding CanClaim}" Clicked="OnClaimClicked" />
+                        <Button Text="Potvrdit" FontSize="12" Padding="12,0" HeightRequest="34" Margin="4,0,0,0" IsVisible="{Binding CanConfirm}" Clicked="OnConfirmClicked" />
+                        <Button Text="{Binding ReleaseText}" FontSize="12" Padding="12,0" HeightRequest="34" Margin="4,0,0,0" Style="{StaticResource SecondaryButton}" IsVisible="{Binding CanRelease}" Clicked="OnReleaseClicked" />
+                        <Button Text="✎" FontSize="14" Padding="12,0" HeightRequest="34" Margin="4,0,0,0" Style="{StaticResource SecondaryButton}" IsVisible="{Binding CanEdit}" Clicked="OnEditClicked" />
+                    </FlexLayout>
+                </Grid>
+            </Border>
+        </DataTemplate>
+    </ContentPage.Resources>
+
+    <RefreshView IsRefreshing="{Binding IsLoading}" Command="{Binding LoadCommand}">
+        <ScrollView>
+            <VerticalStackLayout Padding="16" Spacing="12" MaximumWidthRequest="720">
+
+                <Label Text="{Binding StatusErrorMessage}" IsVisible="{Binding HasStatusError}" LineBreakMode="WordWrap"
+                       TextColor="{AppThemeBinding Light={StaticResource Danger}, Dark={StaticResource DangerDark}}" />
+
+                <VerticalStackLayout Spacing="10" IsVisible="{Binding IsNotImported}">
+                    <Label Text="Robotická operativa ještě nebyla nahrána." HorizontalOptions="Center" Margin="0,24,0,0" />
+                    <Button Text="Nahrát kalendář (xlsx)" HorizontalOptions="Center" IsVisible="{Binding CanManage}" Clicked="OnImportClicked" />
+                </VerticalStackLayout>
+
+                <VerticalStackLayout Spacing="12" IsVisible="{Binding IsImported}">
+
+                    <Label Text="{Binding MyNameText}" FontSize="11" LineBreakMode="WordWrap" TextColor="Gray" />
+
+                    <VerticalStackLayout Spacing="6" IsVisible="{Binding HasPending}">
+                        <Label Text="{Binding PendingTitle}" Style="{StaticResource SectionHeader}" Margin="0" />
+                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding PendingItems}" BindableLayout.ItemTemplate="{StaticResource DayTemplate}" />
+                    </VerticalStackLayout>
+
+                    <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                        <Button Grid.Column="0" Text="‹" Style="{StaticResource SecondaryButton}" Padding="16,0" Command="{Binding PreviousMonthCommand}" />
+                        <Label Grid.Column="1" Text="{Binding MonthTitle}" FontSize="17" FontAttributes="Bold" HorizontalTextAlignment="Center" VerticalOptions="Center" />
+                        <Button Grid.Column="2" Text="›" Style="{StaticResource SecondaryButton}" Padding="16,0" Command="{Binding NextMonthCommand}" />
+                    </Grid>
+
+                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding Days}" BindableLayout.ItemTemplate="{StaticResource DayTemplate}" />
+
+                    <VerticalStackLayout Spacing="8" IsVisible="{Binding CanManage}" Margin="0,8,0,0">
+                        <Label Text="Správa kalendáře" Style="{StaticResource SectionHeader}" Margin="0" />
+                        <FlexLayout Wrap="Wrap" JustifyContent="Start">
+                            <Button Text="Párování jmen" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" Clicked="OnPairingClicked" />
+                            <Button Text="Znovu importovat (xlsx)" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" Clicked="OnImportClicked" />
+                            <Button Text="Otevřít xlsx" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" Clicked="OnOpenWorkbookClicked" />
+                        </FlexLayout>
+                        <Label Text="{Binding WorkbookText}" FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+
+            </VerticalStackLayout>
+        </ScrollView>
+    </RefreshView>
+</ContentPage>

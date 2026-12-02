@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentPage
+    x:Class="SecureApp.Presentation.Views.AnnouncementPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    Shell.NavBarIsVisible="False"
+    Title="Oznámení">
+
+    <!-- A full-screen window over the whole app (pushed modally by AnnouncementPresenter). Not dismissible by tapping
+         outside it; only the button (or, below "critical", the back key) closes it, and that acknowledges it. -->
+    <Grid RowDefinitions="Auto,*,Auto">
+        <Border x:Name="HeaderBand" Grid.Row="0" StrokeThickness="0" Padding="20,18,20,16">
+            <VerticalStackLayout Spacing="2">
+                <Label x:Name="LevelLabel" TextColor="White" FontSize="12" FontAttributes="Bold" />
+                <Label x:Name="DateLabel" TextColor="#E6FFFFFF" FontSize="10.5" />
+            </VerticalStackLayout>
+        </Border>
+
+        <ScrollView Grid.Row="1">
+            <VerticalStackLayout Padding="20,18" Spacing="12">
+                <Label x:Name="TitleLabel" FontSize="20" FontAttributes="Bold" LineBreakMode="WordWrap" />
+                <Label x:Name="BodyLabel" FontSize="14" LineBreakMode="WordWrap" />
+            </VerticalStackLayout>
+        </ScrollView>
+
+        <VerticalStackLayout Grid.Row="2" Padding="20,10,20,20" Spacing="6">
+            <Label x:Name="MoreLabel" FontSize="10.5" TextColor="Gray" HorizontalTextAlignment="Center" IsVisible="False" />
+            <Button x:Name="AcknowledgeButton" Text="Rozumím" Clicked="OnAcknowledgeClicked" />
+        </VerticalStackLayout>
+    </Grid>
+</ContentPage>

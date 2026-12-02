@@ -4,7 +4,7 @@ namespace SecureApp.Domain.ValueObjects;
 /// The single JSON frame shape used over the relay's WebSocket in both directions, shared by the app and the relay
 /// (2026-11-14: it used to be two hand-synced copies, the client's <c>WireFrame</c> and the relay's <c>RelayFrame</c>).
 /// Discriminated by <see cref="Type"/> ("auth", "authResult", "send", "deliver", "pairing", "pairing-deliver",
-/// "group-invite", "group-invite-deliver", "board-changed"); unused fields stay null. <see cref="Envelope"/> is the real
+/// "group-invite", "group-invite-deliver", "board-changed", "plain-chat-changed"); unused fields stay null. <see cref="Envelope"/> is the real
 /// <see cref="MessageEnvelope"/> so the wire shape cannot drift from what the messaging service produces.
 /// </summary>
 public sealed class WireFrame
@@ -35,4 +35,7 @@ public sealed class WireFrame
 
     /// <summary>On a "board-changed" frame (relay to client only): which Opicentrum board was replaced, "roster" or "volno". No payload; the client re-fetches it over HTTP.</summary>
     public string? Board { get; init; }
+
+    /// <summary>On a "plain-chat-changed" frame (relay to client only, 2026-11-21): which unencrypted chat has a new message. No payload; the client re-fetches over HTTP. Older clients ignore the unknown frame type.</summary>
+    public Guid? PlainChatId { get; init; }
 }

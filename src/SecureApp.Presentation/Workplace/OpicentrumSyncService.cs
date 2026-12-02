@@ -271,7 +271,9 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
             await MergePracovisteAsync(http, rangeStart, rangeEnd, myName, myId, resolved, extraWorkplaces, shifted, ct);
             StageDone("pracoviste");
             stage = "stažení služeb (sluzby7.php)";
-            await MergeSluzbyAsync(http, rangeStart, rangeEnd, myName, resolved, onDuty, ct);
+            var seenDutyMonths = new HashSet<(int Year, int Month)>();
+            var dutyLabels = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            await MergeSluzbyAsync(http, rangeStart, rangeEnd, myName, resolved, onDuty, ct, seenDutyMonths, dutyLabels);
             StageDone("sluzby");
             try
             {
@@ -306,6 +308,7 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
 
             stage = "zápis do místní databáze";
             var result = await WriteBackAsync(resolved, extraWorkplaces, ct);
+            await RemoveStaleDutiesAsync(resolved, rangeStart, rangeEnd, seenDutyMonths, dutyLabels, ct);
             StageDone("writeback");
             _hasNotifiedSyncFailure = false; // a successful sync ends the current failure streak
             ok = true;
@@ -843,7 +846,7 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
             list.Add(new DutyEntry(position, name));
     }
 
-    private static async Task MergeSluzbyAsync(HttpClient http, DateOnly rangeStart, DateOnly rangeEnd, string myName, Dictionary<DateOnly, (AssignmentType Type, string? WorkplaceName, string? OnCallWorkplaceName)> resolved, Dictionary<DateOnly, List<DutyEntry>> onDuty, CancellationToken ct)
+    private static async Task MergeSluzbyAsync(HttpClient http, DateOnly rangeStart, DateOnly rangeEnd, string myName, Dictionary<DateOnly, (AssignmentType Type, string? WorkplaceName, string? OnCallWorkplaceName)> resolved, Dictionary<DateOnly, List<DutyEntry>> onDuty, CancellationToken ct, HashSet<(int Year, int Month)>? parsedMonths = null, HashSet<string>? dutyLabels = null)
     {
         foreach (var (year, month) in DistinctMonthsInRange(rangeStart, rangeEnd))
         {
@@ -863,9 +866,14 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
             var columns = SluzbyColumnRegex().Matches(html).Select(m => WebUtility.HtmlDecode(m.Groups["name"].Value).Trim()).ToList();
             if (columns.Count == 0) continue;
 
+            if (dutyLabels is not null)
+                foreach (var label in columns) dutyLabels.Add(label);
+            var rowsParsed = 0;
+
             foreach (Match rowMatch in SluzbyRowRegex().Matches(html))
             {
                 if (!DateOnly.TryParseExact(rowMatch.Groups["date"].Value, "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)) continue;
+                rowsParsed++;
                 if (date < rangeStart || date > rangeEnd) continue;
 
                 var cellIndex = 0;
@@ -884,6 +892,11 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
                     cellIndex++;
                 }
             }
+
+            // Only a month whose duty page really came back with day rows counts as "seen" — a failed/empty download must
+            // never look like "no duties any more" (see WriteBackAsync's stale-duty cleanup).
+            if (rowsParsed > 0)
+                parsedMonths?.Add((year, month));
         }
     }
 
@@ -1047,6 +1060,69 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
             await PublishScheduleChangesAsync(changes, ct);
 
         return new OpicentrumSyncResult(true, created, updated, null);
+    }
+
+    /// <summary>More stale duties than this in one sync looks like a broken page/name match, not a real roster change — nothing is deleted then.</summary>
+    private const int MaxStaleDutiesPerSync = 5;
+
+    /// <summary>
+    /// 2026-11-22, live report ("v rozpisu mám službu 29., v Opicentru není"): the sync only ever wrote the days the portal
+    /// currently assigns to this person, so a duty that was moved or taken away on the portal stayed in the local Rozpis (and
+    /// the widget) forever. Now an upcoming day that is NOT in <paramref name="resolved"/>, in a month whose duty page really
+    /// came back, loses a duty that came from the sync. "Came from the sync" is recognised by its label being one of the duty
+    /// page's own column names (and no catalog workplace id) — a hand-entered row will not carry those, so it is never touched.
+    /// A row that is a pure duty day is removed; a shift that only carries a duty overlay just loses the overlay. Past days are
+    /// history and stay as they are. The removal is reported like any other Rozpis change.
+    /// </summary>
+    private async Task RemoveStaleDutiesAsync(
+        Dictionary<DateOnly, (AssignmentType Type, string? WorkplaceName, string? OnCallWorkplaceName)> resolved,
+        DateOnly rangeStart, DateOnly rangeEnd,
+        HashSet<(int Year, int Month)> seenDutyMonths, HashSet<string> dutyLabels, CancellationToken ct)
+    {
+        if (seenDutyMonths.Count == 0 || dutyLabels.Count == 0) return;
+
+        var from = DateOnly.FromDateTime(DateTime.Today);
+        if (rangeStart > from) from = rangeStart;
+        if (from > rangeEnd) return;
+
+        var rows = await _assignmentRepository.GetByDateRangeAsync(from, rangeEnd, ct);
+        var stale = new List<(WorkAssignment Row, bool RemoveRow)>();
+        foreach (var row in rows)
+        {
+            if (resolved.ContainsKey(row.Date) || !seenDutyMonths.Contains((row.Date.Year, row.Date.Month)))
+                continue;
+
+            if (row.Type == AssignmentType.OnCall && row.WorkplaceId is null && row.WorkplaceName is { Length: > 0 } label && dutyLabels.Contains(label))
+                stale.Add((row, true));
+            else if (row.OnCallWorkplaceName is { Length: > 0 } overlay && dutyLabels.Contains(overlay))
+                stale.Add((row, false));
+        }
+
+        if (stale.Count == 0) return;
+        if (stale.Count > MaxStaleDutiesPerSync)
+        {
+            Infrastructure.AppLog.Warning("OpicentrumSync", $"Přeskočeno mazání zastaralých služeb: {stale.Count} dní najednou vypadá jako chyba načtení, ne jako změna rozpisu.");
+            return;
+        }
+
+        var changes = new List<(DateOnly Date, string Before, string After)>();
+        foreach (var (row, removeRow) in stale.OrderBy(s => s.Row.Date))
+        {
+            var before = DescribeAssignment(row.Type, row.WorkplaceName, row.OnCallWorkplaceName);
+            if (removeRow)
+            {
+                await _assignmentRepository.DeleteAsync(row.Id, ct);
+                changes.Add((row.Date, before, "bez záznamu"));
+            }
+            else
+            {
+                row.Update(row.Type, row.StartTime, row.EndTime, row.WorkplaceId, row.WorkplaceName, row.Note, null);
+                await _assignmentRepository.UpdateAsync(row, ct);
+                changes.Add((row.Date, before, DescribeAssignment(row.Type, row.WorkplaceName, null)));
+            }
+        }
+
+        await PublishScheduleChangesAsync(changes, ct);
     }
 
     private static readonly CultureInfo Czech = new("cs-CZ");
