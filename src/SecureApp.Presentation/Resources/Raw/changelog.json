@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.1.56",
+    "code": 162,
+    "date": "3. 12. 2026",
+    "items": [
+      "Profily → Lékaři: u každého lékaře jsou sloupce L1, L2, L3 a L4, kterými se grade nastaví jedním klepnutím."
+    ]
+  },
+  {
     "version": "0.1.55",
     "code": 161,
     "date": "2. 12. 2026",

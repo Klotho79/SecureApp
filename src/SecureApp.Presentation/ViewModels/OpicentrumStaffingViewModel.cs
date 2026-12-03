@@ -523,8 +523,23 @@ public sealed partial class StaffProfileItem : ObservableObject
         ? "Bez cílových procent — rozdělí se podle historie a férového podílu."
         : TotalPercent < 100 ? $"Součet {TotalPercent} % — zbytek se rozdělí podle historie." : $"Součet {TotalPercent} %";
 
+    public bool IsL1 { get => SelectedGrade.Grade == StaffGrade.L1; set => SetGradeColumn(StaffGrade.L1, value); }
+    public bool IsL2 { get => SelectedGrade.Grade == StaffGrade.L2; set => SetGradeColumn(StaffGrade.L2, value); }
+    public bool IsL3 { get => SelectedGrade.Grade == StaffGrade.L3; set => SetGradeColumn(StaffGrade.L3, value); }
+    public bool IsL4 { get => SelectedGrade.Grade == StaffGrade.L4; set => SetGradeColumn(StaffGrade.L4, value); }
+
+    private void SetGradeColumn(StaffGrade grade, bool isChecked)
+    {
+        if (isChecked) SelectedGrade = GradeOption.For(grade);
+        else if (SelectedGrade.Grade == grade) SelectedGrade = GradeOption.For(StaffGrade.Unset);
+    }
+
     partial void OnSelectedGradeChanged(GradeOption value)
     {
+        OnPropertyChanged(nameof(IsL1));
+        OnPropertyChanged(nameof(IsL2));
+        OnPropertyChanged(nameof(IsL3));
+        OnPropertyChanged(nameof(IsL4));
         OnPropertyChanged(nameof(Summary));
         OnPropertyChanged(nameof(IsGradeMissing));
         PrefillSectionShare();

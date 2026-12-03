@@ -60,15 +60,26 @@
                TextColor="{AppThemeBinding Light={StaticResource Danger}, Dark={StaticResource DangerDark}}" />
 
         <!-- ============================ LÉKAŘI ============================ -->
-        <Grid Grid.Row="2" ColumnDefinitions="280,*" ColumnSpacing="16" IsVisible="{Binding IsPeopleSubTab}">
-            <Grid Grid.Column="0" RowDefinitions="Auto,*" RowSpacing="6" IsVisible="{Binding IsAccessGranted}">
+        <Grid Grid.Row="2" ColumnDefinitions="440,*" ColumnSpacing="16" IsVisible="{Binding IsPeopleSubTab}">
+            <Grid Grid.Column="0" RowDefinitions="Auto,Auto,*" RowSpacing="6" IsVisible="{Binding IsAccessGranted}">
                 <Entry Grid.Row="0" Placeholder="Hledat jméno…" Text="{Binding FilterText}" FontSize="11" />
-                <CollectionView Grid.Row="1" ItemsSource="{Binding FilteredPeople}" SelectionMode="Single" SelectedItem="{Binding SelectedPerson}">
+                <Grid Grid.Row="1" Padding="8,0" ColumnDefinitions="*,36,36,36,36,96">
+                    <Label Grid.Column="0" Text="Lékař" FontSize="10" FontAttributes="Bold" />
+                    <Label Grid.Column="1" Text="L1" FontSize="10" FontAttributes="Bold" HorizontalTextAlignment="Center" />
+                    <Label Grid.Column="2" Text="L2" FontSize="10" FontAttributes="Bold" HorizontalTextAlignment="Center" />
+                    <Label Grid.Column="3" Text="L3" FontSize="10" FontAttributes="Bold" HorizontalTextAlignment="Center" />
+                    <Label Grid.Column="4" Text="L4" FontSize="10" FontAttributes="Bold" HorizontalTextAlignment="Center" />
+                </Grid>
+                <CollectionView Grid.Row="2" ItemsSource="{Binding FilteredPeople}" SelectionMode="Single" SelectedItem="{Binding SelectedPerson}">
                     <CollectionView.ItemTemplate>
                         <DataTemplate x:DataType="vm:StaffProfileItem">
-                            <Grid Padding="8,6" ColumnDefinitions="*,Auto">
+                            <Grid Padding="8,2" ColumnDefinitions="*,36,36,36,36,96">
                                 <Label Grid.Column="0" Text="{Binding PersonName}" FontSize="11" VerticalOptions="Center" LineBreakMode="TailTruncation" />
-                                <Label Grid.Column="1" Text="{Binding Summary}" FontSize="9.5" TextColor="Gray" VerticalOptions="Center">
+                                <CheckBox Grid.Column="1" IsChecked="{Binding IsL1}" HorizontalOptions="Center" />
+                                <CheckBox Grid.Column="2" IsChecked="{Binding IsL2}" HorizontalOptions="Center" />
+                                <CheckBox Grid.Column="3" IsChecked="{Binding IsL3}" HorizontalOptions="Center" />
+                                <CheckBox Grid.Column="4" IsChecked="{Binding IsL4}" HorizontalOptions="Center" />
+                                <Label Grid.Column="5" Text="{Binding Summary}" FontSize="9.5" TextColor="Gray" VerticalOptions="Center" HorizontalTextAlignment="End" LineBreakMode="TailTruncation">
                                     <Label.Triggers>
                                         <DataTrigger TargetType="Label" Binding="{Binding IsGradeMissing}" Value="True">
                                             <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Danger}, Dark={StaticResource DangerDark}}" />
