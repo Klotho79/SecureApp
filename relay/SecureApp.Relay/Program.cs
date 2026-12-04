@@ -1750,7 +1750,7 @@ void MapOpicentrumBoard(
 MapOpicentrumBoard("/opicentrum-roster-board", "roster", (db, id, blob) => db.SetOpicentrumRosterBoard(id, blob), db => db.GetOpicentrumRosterBoard());
 MapOpicentrumBoard("/opicentrum-volno-board", "volno", (db, id, blob) => db.SetOpicentrumVolnoBoard(id, blob), db => db.GetOpicentrumVolnoBoard());
 // Position-suggestion staffing config (2026-10-25, POZICE_NAVRH_PLAN.md) — older clients ignore its "board-changed" push.
-MapOpicentrumBoard("/opicentrum-staffing-config", "staffing", (db, id, blob) => db.SetOpicentrumStaffingConfig(id, blob), db => db.GetOpicentrumStaffingConfig(), adminOnlyWrite: true);
+MapOpicentrumBoard("/opicentrum-staffing-config", "staffing", (db, id, blob) => db.SetOpicentrumStaffingConfig(id, blob), db => db.GetOpicentrumStaffingConfig());
 
 // --- Duty roster (Kalendář služeb). Every member sees the calendar live and may sign up for a free day under their own
 // name (pending); Admin/Modifier confirm, release and edit anything. First write wins (409 for the second). The workbook is

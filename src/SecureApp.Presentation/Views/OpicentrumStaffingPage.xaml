@@ -12,7 +12,7 @@
     <Grid RowDefinitions="Auto,Auto,*" Padding="16,12,16,12" RowSpacing="8">
 
         <VerticalStackLayout Grid.Row="0" Grid.RowSpan="3" VerticalOptions="Center" Padding="24" IsVisible="{Binding IsAccessDenied}">
-            <Label Text="Tato stránka je dostupná jen pro Admina." HorizontalTextAlignment="Center" FontSize="12" TextColor="Gray" />
+            <Label Text="Tato stránka je dostupná jen pro Admina a Modifiera." HorizontalTextAlignment="Center" FontSize="12" TextColor="Gray" />
         </VerticalStackLayout>
 
         <Grid Grid.Row="0" ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto,Auto" ColumnSpacing="6" IsVisible="{Binding IsAccessGranted}">

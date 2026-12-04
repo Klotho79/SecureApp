@@ -101,7 +101,7 @@ public sealed partial class OpicentrumBoardViewModel : ObservableObject
         await _currentUserService.InitializeAsync();
         var role = _rolePreviewService.Resolve(_currentUserService.Current.Role);
         IsAccessDenied = role is not (Role.Admin or Role.Modifier);
-        CanEditStaffing = role == Role.Admin && DeviceInfo.Current.Platform == DevicePlatform.WinUI;
+        CanEditStaffing = (role is Role.Admin or Role.Modifier) && DeviceInfo.Current.Platform == DevicePlatform.WinUI;
         if (IsAccessDenied) return;
 
         await LoadPositionsAsync();

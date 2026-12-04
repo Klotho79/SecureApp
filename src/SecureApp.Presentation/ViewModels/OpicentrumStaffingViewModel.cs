@@ -228,7 +228,7 @@ public sealed partial class OpicentrumStaffingViewModel : ObservableObject
     private async Task LoadAsync()
     {
         await _currentUserService.InitializeAsync();
-        IsAccessDenied = _rolePreviewService.Resolve(_currentUserService.Current.Role) is not Role.Admin;
+        IsAccessDenied = _rolePreviewService.Resolve(_currentUserService.Current.Role) is not (Role.Admin or Role.Modifier);
         if (IsAccessDenied) SubTab = -1; // no sub-tab content over the "Admin only" message
         if (IsAccessDenied || IsBusy) return;
 

@@ -68,4 +68,9 @@
          should sit visually behind a CardBorder without being the same flat white/black. -->
     <Color x:Key="SurfaceAlt">#EEF2F5</Color>
     <Color x:Key="SurfaceAltDark">#232729</Color>
+
+    <!-- Dynamic surface tokens (2026-12-04, Admin-only UiDesignSystem) — defaults match Light theme 1:1. -->
+    <Color x:Key="ThemePageBg">White</Color>
+    <Color x:Key="ThemeCardBg">White</Color>
+    <Color x:Key="ThemeSurfaceAlt">#EEF2F5</Color>
 </ResourceDictionary>

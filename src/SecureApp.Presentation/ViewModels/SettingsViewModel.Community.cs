@@ -318,6 +318,106 @@ public sealed partial class SettingsViewModel
         catch { return Colors.Transparent; }
     }
 
+    // --- Admin-only UI style, density & layout switcher (2026-12-04) ---------------------------
+    // Gated strictly on IsAdminEffective so regular roles (and role-previews of lower roles)
+    // always see the standard production UI.
+
+    public IReadOnlyList<string> AdminStylePresetChoices { get; } = Infrastructure.UiDesignSystem.StylePresetChoices;
+    public IReadOnlyList<string> AdminDensityPresetChoices { get; } = Infrastructure.UiDesignSystem.DensityPresetChoices;
+    public IReadOnlyList<string> AdminDashboardLayoutChoices { get; } = Infrastructure.UiDesignSystem.DashboardLayoutChoices;
+    public IReadOnlyList<string> AdminSettingsLayoutChoices { get; } = Infrastructure.UiDesignSystem.SettingsLayoutChoices;
+
+    [ObservableProperty]
+    public partial int AdminStylePresetIndex { get; set; }
+
+    [ObservableProperty]
+    public partial int AdminDensityPresetIndex { get; set; }
+
+    [ObservableProperty]
+    public partial int AdminDashboardLayoutIndex { get; set; }
+
+    [ObservableProperty]
+    public partial int AdminSettingsLayoutIndex { get; set; }
+
+    [ObservableProperty]
+    public partial bool ShowDesktopSettingsSidebar { get; set; }
+
+    public bool ShowClassicSettingsHeader => !ShowDesktopSettingsSidebar;
+
+    partial void OnShowDesktopSettingsSidebarChanged(bool value) => OnPropertyChanged(nameof(ShowClassicSettingsHeader));
+
+    [ObservableProperty]
+    public partial string? AdminUiDesignStatusText { get; set; }
+
+    [ObservableProperty]
+    public partial bool HasAdminUiDesignStatus { get; set; }
+
+    partial void OnAdminUiDesignStatusTextChanged(string? value) => HasAdminUiDesignStatus = !string.IsNullOrEmpty(value);
+
+    private bool _adminUiDesignLoaded;
+
+    private void LoadAdminUiDesign()
+    {
+        _adminUiDesignLoaded = false;
+        AdminStylePresetIndex = Infrastructure.UiDesignSystem.GetSavedStylePreset();
+        AdminDensityPresetIndex = Infrastructure.UiDesignSystem.GetSavedDensityPreset();
+        AdminDashboardLayoutIndex = Infrastructure.UiDesignSystem.GetSavedDashboardLayout();
+        AdminSettingsLayoutIndex = Infrastructure.UiDesignSystem.GetSavedSettingsLayout();
+        _adminUiDesignLoaded = true;
+        ApplyEffectiveAdminUiDesign();
+    }
+
+    private void ApplyEffectiveAdminUiDesign()
+    {
+        var effectiveRole = _rolePreviewService.Resolve(_currentUserService.Current.Role);
+        Infrastructure.UiDesignSystem.Apply(effectiveRole);
+        ShowDesktopSettingsSidebar = Infrastructure.UiDesignSystem.UseDesktopSettingsSidebar(effectiveRole);
+    }
+
+    partial void OnAdminStylePresetIndexChanged(int value)
+    {
+        if (!_adminUiDesignLoaded || value < 0) return;
+        Infrastructure.UiDesignSystem.SetStylePreset(value);
+        ApplyEffectiveAdminUiDesign();
+        AdminUiDesignStatusText = "Styl použit. Pro plné přenačtení všech karet a lišt klepněte na „Obnovit rozhraní“.";
+    }
+
+    partial void OnAdminDensityPresetIndexChanged(int value)
+    {
+        if (!_adminUiDesignLoaded || value < 0) return;
+        Infrastructure.UiDesignSystem.SetDensityPreset(value);
+        ApplyEffectiveAdminUiDesign();
+        AdminUiDesignStatusText = "Hustota použita okamžitě.";
+    }
+
+    partial void OnAdminDashboardLayoutIndexChanged(int value)
+    {
+        if (!_adminUiDesignLoaded || value < 0) return;
+        Infrastructure.UiDesignSystem.SetDashboardLayout(value);
+        AdminUiDesignStatusText = "Rozložení Nástěnky uloženo — projeví se při přepnutí na Nástěnku.";
+    }
+
+    partial void OnAdminSettingsLayoutIndexChanged(int value)
+    {
+        if (!_adminUiDesignLoaded || value < 0) return;
+        Infrastructure.UiDesignSystem.SetSettingsLayout(value);
+        ApplyEffectiveAdminUiDesign();
+        AdminUiDesignStatusText = Microsoft.Maui.Devices.DeviceInfo.Current.Idiom == Microsoft.Maui.Devices.DeviceIdiom.Desktop
+            ? "Rozložení Nastavení přepnuto."
+            : "Boční menu Nastavení se uplatní na PC/tabletu.";
+    }
+
+    [RelayCommand]
+    private void ReloadShellForUiDesign() => App.ReloadShellToSettings();
+
+    [RelayCommand]
+    private void ResetAdminUiDesign()
+    {
+        Infrastructure.UiDesignSystem.ResetAll();
+        LoadAdminUiDesign();
+        AdminUiDesignStatusText = "Obnoven výchozí vzhled a rozložení.";
+    }
+
     // --- Member management (Admin only) ----------------------------------------------------------
     //
     // 2026-10-17, user's own ask: "nezobrazovali vsichni clenove ale bylo roll nenu se cleny a

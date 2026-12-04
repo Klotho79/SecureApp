@@ -92,6 +92,17 @@ public sealed partial class NotificationsViewModel : ObservableObject
     [ObservableProperty]
     public partial bool IsChatFilterActive { get; set; }
 
+    /// <summary>Admin-only Kokpit dashboard layout toggle (2026-12-04); non-Admins always use Classic.</summary>
+    [ObservableProperty]
+    public partial bool UseAdminCockpitLayout { get; set; }
+
+    public bool UseClassicDashboardLayout => !UseAdminCockpitLayout;
+
+    partial void OnUseAdminCockpitLayoutChanged(bool value) => OnPropertyChanged(nameof(UseClassicDashboardLayout));
+
+    [ObservableProperty]
+    public partial string TodaySummaryText { get; set; } = "Dnes bez přiřazení na rozpisu";
+
     /// <summary>Raised so the Page (which alone can push a MAUI navigation) opens the tapped chat/group or jumps to a full browsing tab — same MAUI-free-ViewModel split this codebase already established elsewhere.</summary>
     public event Action<string>? RequestNavigate;
 
@@ -180,11 +191,19 @@ public sealed partial class NotificationsViewModel : ObservableObject
 
             await LoadRoomStatusAsync();
             UpdateOpicentrumBoardVisibility();
+            UpdateAdminUiLayoutState();
         }
         finally
         {
             IsLoading = false;
         }
+    }
+
+    private void UpdateAdminUiLayoutState()
+    {
+        var effectiveRole = _rolePreviewService.Resolve(_currentUserService.Current.Role);
+        UiDesignSystem.Apply(effectiveRole);
+        UseAdminCockpitLayout = UiDesignSystem.UseCockpitDashboard(effectiveRole);
     }
 
     private async Task LoadChatQuickAccessAsync()

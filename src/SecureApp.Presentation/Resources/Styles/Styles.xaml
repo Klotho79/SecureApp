@@ -17,6 +17,14 @@
     <Color x:Key="ChatOwnBubbleTextColor">#FFFFFF</Color>
     <Color x:Key="ChatOwnBubbleMetaColor">#CFE7F0</Color>
 
+    <!-- Admin-only UiDesignSystem live tokens (2026-12-04) — default values match baseline 1:1 so non-Admin rendering is untouched. -->
+    <SolidColorBrush x:Key="ThemeCardStrokeBrush" Color="#E4E8EB" />
+    <x:String x:Key="ThemeHeadingFont">SpectralSemibold</x:String>
+    <Thickness x:Key="ThemeCardPadding">12</Thickness>
+    <Thickness x:Key="ThemeCardMargin">0,4</Thickness>
+    <Thickness x:Key="ThemeButtonPadding">14,10</Thickness>
+    <x:Int32 x:Key="ThemeButtonCornerRadius">8</x:Int32>
+
     <Style TargetType="ActivityIndicator">
         <Setter Property="Color" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource White}}" />
     </Style>
@@ -42,8 +50,8 @@
         <Setter Property="FontFamily" Value="PlexSans"/>
         <Setter Property="FontSize" Value="{DynamicResource AppFontSize}"/>
         <Setter Property="BorderWidth" Value="0"/>
-        <Setter Property="CornerRadius" Value="8"/>
-        <Setter Property="Padding" Value="14,10"/>
+        <Setter Property="CornerRadius" Value="{DynamicResource ThemeButtonCornerRadius}"/>
+        <Setter Property="Padding" Value="{DynamicResource ThemeButtonPadding}"/>
         <Setter Property="MinimumHeightRequest" Value="44"/>
         <Setter Property="MinimumWidthRequest" Value="44"/>
         <Setter Property="VisualStateManager.VisualStateGroups">
@@ -67,12 +75,12 @@
          Additive keyed style, not an override of the implicit Border style above (that one
          still serves as a plain divider/rectangle elsewhere, e.g. section separators). -->
     <Style x:Key="CardBorder" TargetType="Border">
-        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource Gray950}}" />
-        <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource Gray100}, Dark={StaticResource Gray600}}" />
+        <Setter Property="BackgroundColor" Value="{DynamicResource ThemeCardBg}" />
+        <Setter Property="Stroke" Value="{DynamicResource ThemeCardStrokeBrush}" />
         <Setter Property="StrokeThickness" Value="1" />
         <Setter Property="StrokeShape" Value="RoundRectangle 12" />
-        <Setter Property="Padding" Value="12" />
-        <Setter Property="Margin" Value="0,4" />
+        <Setter Property="Padding" Value="{DynamicResource ThemeCardPadding}" />
+        <Setter Property="Margin" Value="{DynamicResource ThemeCardMargin}" />
     </Style>
 
     <!-- Lower-emphasis button variant (Copy, Disconnect, filter/search actions) — outlined
@@ -88,8 +96,8 @@
         <Setter Property="BorderWidth" Value="1.5" />
         <Setter Property="FontFamily" Value="PlexSans" />
         <Setter Property="FontSize" Value="{DynamicResource AppFontSize}" />
-        <Setter Property="CornerRadius" Value="8" />
-        <Setter Property="Padding" Value="14,10" />
+        <Setter Property="CornerRadius" Value="{DynamicResource ThemeButtonCornerRadius}" />
+        <Setter Property="Padding" Value="{DynamicResource ThemeButtonPadding}" />
         <Setter Property="MinimumHeightRequest" Value="44" />
         <Setter Property="MinimumWidthRequest" Value="44" />
         <Setter Property="VisualStateManager.VisualStateGroups">
@@ -138,7 +146,7 @@
          (SpectralSemibold), matching the redesign's "editorial authority" heading treatment —
          see PageTitle below for the larger page-level version of the same idea. -->
     <Style x:Key="SectionHeader" TargetType="Label">
-        <Setter Property="FontFamily" Value="SpectralSemibold" />
+        <Setter Property="FontFamily" Value="{DynamicResource ThemeHeadingFont}" />
         <Setter Property="FontSize" Value="13.5" />
         <Setter Property="Margin" Value="0,20,0,4" />
     </Style>
@@ -147,7 +155,7 @@
          biggest, most confident use; every page's own subtitle stays PlexSans/SectionHeader-sized
          underneath it, same relationship as the redesign mockup's h1 + muted subtitle line. -->
     <Style x:Key="PageTitle" TargetType="Label">
-        <Setter Property="FontFamily" Value="SpectralSemibold" />
+        <Setter Property="FontFamily" Value="{DynamicResource ThemeHeadingFont}" />
         <Setter Property="FontSize" Value="20" />
         <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MidnightBlue}, Dark={StaticResource White}}" />
     </Style>
@@ -526,7 +534,7 @@
 
     <Style TargetType="Page" ApplyToDerivedTypes="True">
         <Setter Property="Padding" Value="0"/>
-        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource OffBlack}}" />
+        <Setter Property="BackgroundColor" Value="{DynamicResource ThemePageBg}" />
     </Style>
 
     <Style TargetType="Shell" ApplyToDerivedTypes="True">

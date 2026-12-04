@@ -509,8 +509,17 @@ public sealed class HttpSharedLibraryService : ISharedLibraryService
     private sealed record WrappedKeyDto(string WrappedBlob);
 
     private async Task<byte[]> GetSharedKeyAsync(CancellationToken ct)
-        => await _vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct)
-            ?? throw new InvalidOperationException("Zatím nemáte nastavený klíč sdílené knihovny — nejprve ho vygenerujte nebo importujte v Nastavení.");
+    {
+        if (await _vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct) is { } key)
+            return key;
+
+        // The admin's device wraps the key for a new member on its own sweep; pulling it here on demand removes
+        // the wait (and the manual-fix wording) when a new member opens a document right after being approved.
+        try { await TryImportWrappedKeyAsync(ct); } catch (Exception) when (!ct.IsCancellationRequested) { }
+
+        return await _vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct)
+            ?? throw new InvalidOperationException("Klíč knihovny se k vám ještě nedostal — správce ho předá automaticky během pár minut, zkuste to prosím za chvíli.");
+    }
 
     private Task<Uri> GetHttpEndpointAsync(CancellationToken ct) => RelayHttp.GetHttpEndpointAsync(_transportSettingsRepository, ct);
 

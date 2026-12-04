@@ -91,6 +91,11 @@ public sealed partial class NotificationsViewModel
 
             var today = DateOnly.FromDateTime(DateTime.Today);
             var assignments = await _workAssignmentRepository.GetByDateRangeAsync(today, today);
+            var todayNames = assignments
+                .Select(a => !string.IsNullOrWhiteSpace(a.WorkplaceName) ? a.WorkplaceName! : a.Type.ToString())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            TodaySummaryText = todayNames.Count > 0 ? string.Join(" · ", todayNames) : "Dnes bez přiřazení na rozpisu";
             // 2026-10-14: a device's today's rozpis can carry more than one workplace (see
             // RoomStatusViewModel's own remarks) — every qualifying one counts, not just whichever
             // assignment happened to come back first.
@@ -102,7 +107,10 @@ public sealed partial class NotificationsViewModel
             // (only when there is a sál to show it for) instead of paying two round trips in a row.
             var statusOptionsTask = _roomStatusService.GetStatusOptionsAsync();
             var statusesTask = myQualifyingAssignments.Count > 0 ? _roomStatusService.ListAsync() : null;
-            var statusOptions = await statusOptionsTask;
+            // WhenAll observes both faults; awaiting the options alone left a failed status list unobserved
+            // (the "Nepozorovaná výjimka" logged when the relay was unreachable right after an update).
+            await Task.WhenAll(statusOptionsTask, statusesTask ?? Task.CompletedTask);
+            var statusOptions = statusOptionsTask.Result;
 
             if (statusesTask is null)
             {
@@ -110,7 +118,7 @@ public sealed partial class NotificationsViewModel
                 return;
             }
 
-            var statuses = await statusesTask;
+            var statuses = statusesTask.Result;
             var statusByWorkplace = statuses.ToDictionary(s => s.WorkplaceId);
             MyRoomStatusRows = new ObservableCollection<MyRoomStatusItem>(myQualifyingAssignments
                 .Select(a =>

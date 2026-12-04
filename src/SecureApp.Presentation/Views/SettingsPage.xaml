@@ -9,17 +9,56 @@
     Title="Nastavení"
     Shell.NavBarIsVisible="False">
 
-    <ScrollView x:Name="PageScroll">
-        <VerticalStackLayout Padding="16" Spacing="12">
+    <Grid ColumnDefinitions="Auto,Auto,*">
+        <!-- Admin-only optional PC sidebar (2026-12-04) — shares the exact same tab commands, zero duplicated content. -->
+        <Border Grid.Column="0" IsVisible="{Binding ShowDesktopSettingsSidebar}" WidthRequest="220" StrokeThickness="0"
+                BackgroundColor="{DynamicResource ThemeCardBg}" Padding="16,24">
+            <VerticalStackLayout Spacing="6">
+                <Label Text="Nastavení" Style="{StaticResource PageTitle}" Margin="8,0,0,12" />
+                <Button Text="Uživatel" Style="{StaticResource SecondaryButton}" HorizontalOptions="Fill"
+                        Command="{Binding SelectSettingsTabCommand}" CommandParameter="0">
+                    <Button.Triggers>
+                        <DataTrigger TargetType="Button" Binding="{Binding IsUserSettingsTab}" Value="True">
+                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                            <Setter Property="TextColor" Value="{StaticResource White}" />
+                        </DataTrigger>
+                    </Button.Triggers>
+                </Button>
+                <Button Text="Zařízení" Style="{StaticResource SecondaryButton}" HorizontalOptions="Fill"
+                        Command="{Binding SelectSettingsTabCommand}" CommandParameter="1">
+                    <Button.Triggers>
+                        <DataTrigger TargetType="Button" Binding="{Binding IsSystemSettingsTab}" Value="True">
+                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                            <Setter Property="TextColor" Value="{StaticResource White}" />
+                        </DataTrigger>
+                    </Button.Triggers>
+                </Button>
+                <Button Text="Admin" IsVisible="{Binding IsAdmin}" Style="{StaticResource SecondaryButton}" HorizontalOptions="Fill"
+                        Command="{Binding SelectSettingsTabCommand}" CommandParameter="2">
+                    <Button.Triggers>
+                        <DataTrigger TargetType="Button" Binding="{Binding IsAdminSettingsTab}" Value="True">
+                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                            <Setter Property="TextColor" Value="{StaticResource White}" />
+                        </DataTrigger>
+                    </Button.Triggers>
+                </Button>
+            </VerticalStackLayout>
+        </Border>
 
-            <Label x:Name="PageTitleLabel" Text="Nastavení" Style="{StaticResource PageTitle}" />
+        <BoxView Grid.Column="1" WidthRequest="1" IsVisible="{Binding ShowDesktopSettingsSidebar}"
+                 Color="{AppThemeBinding Light={StaticResource Gray100}, Dark={StaticResource Gray600}}" />
 
-            <!-- Sub-tabs (2026-09-24) — the page had grown to ~15 stacked cards in one scroll, which
-                 the user found cluttered. Grouped into Uživatel / Systém / Admin, one shown at a time
-                 (SettingsTab). The selected tab's button is highlighted via a DataTrigger on the
-                 matching derived bool — converter-free. The Admin tab button only shows for admins. -->
-            <!-- 2026-11-22 restructure: Uživatel (incl. account password + backup, Opicentrum, PICC) / Zařízení (the old Systém) / Admin. -->
-            <Grid ColumnDefinitions="*,*,*" ColumnSpacing="4">
+        <ScrollView Grid.Column="2" x:Name="PageScroll">
+            <VerticalStackLayout Padding="16" Spacing="12">
+
+                <Label x:Name="PageTitleLabel" Text="Nastavení" Style="{StaticResource PageTitle}" IsVisible="{Binding ShowClassicSettingsHeader}" />
+
+                <!-- Sub-tabs (2026-09-24) — the page had grown to ~15 stacked cards in one scroll, which
+                     the user found cluttered. Grouped into Uživatel / Systém / Admin, one shown at a time
+                     (SettingsTab). The selected tab's button is highlighted via a DataTrigger on the
+                     matching derived bool — converter-free. The Admin tab button only shows for admins. -->
+                <!-- 2026-11-22 restructure: Uživatel (incl. account password + backup, Opicentrum, PICC) / Zařízení (the old Systém) / Admin. -->
+                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="4" IsVisible="{Binding ShowClassicSettingsHeader}">
                 <Button Grid.Column="0" Text="Uživatel" Style="{StaticResource MainTabButton}" Command="{Binding SelectSettingsTabCommand}" CommandParameter="0">
                     <Button.Triggers>
                         <DataTrigger TargetType="Button" Binding="{Binding IsUserSettingsTab}" Value="True">
@@ -310,6 +349,33 @@
                         </FlexLayout>
                         <Button Text="Podle barvy aplikace" Style="{StaticResource SecondaryButton}" Command="{Binding SelectChatBubbleColorCommand}" CommandParameter="" HorizontalOptions="Start" />
                         <Label Text="Projeví se hned. Platí jen pro toto zařízení." FontSize="9.5" TextColor="Gray" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Admin-only experimental style & layout switcher (2026-12-04) -->
+                <Border Style="{StaticResource CardBorder}" IsVisible="{Binding IsAdminEffective}">
+                    <VerticalStackLayout Spacing="8">
+                        <Label Text="Design &amp; Layout (jen Admin)" Style="{StaticResource SectionHeader}" Margin="0" />
+                        <Label Text="Testovací přepínač vizuálních směrů a rozložení. Ostatní role vždy vidí výchozí podobu aplikace." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
+
+                        <Label Text="Vizuální styl" FontAttributes="Bold" Margin="0,6,0,0" />
+                        <Picker ItemsSource="{Binding AdminStylePresetChoices}" SelectedIndex="{Binding AdminStylePresetIndex}" />
+
+                        <Label Text="Hustota rozhraní" FontAttributes="Bold" Margin="0,6,0,0" />
+                        <Picker ItemsSource="{Binding AdminDensityPresetChoices}" SelectedIndex="{Binding AdminDensityPresetIndex}" />
+
+                        <Label Text="Rozložení Nástěnky" FontAttributes="Bold" Margin="0,6,0,0" />
+                        <Picker ItemsSource="{Binding AdminDashboardLayoutChoices}" SelectedIndex="{Binding AdminDashboardLayoutIndex}" />
+
+                        <Label Text="Rozložení Nastavení (PC)" FontAttributes="Bold" Margin="0,6,0,0" />
+                        <Picker ItemsSource="{Binding AdminSettingsLayoutChoices}" SelectedIndex="{Binding AdminSettingsLayoutIndex}" />
+
+                        <HorizontalStackLayout Spacing="8" Margin="0,6,0,0">
+                            <Button Text="↻ Obnovit rozhraní" Command="{Binding ReloadShellForUiDesignCommand}" />
+                            <Button Text="Výchozí" Style="{StaticResource SecondaryButton}" Command="{Binding ResetAdminUiDesignCommand}" />
+                        </HorizontalStackLayout>
+                        <Label Text="{Binding AdminUiDesignStatusText}" IsVisible="{Binding HasAdminUiDesignStatus}" FontSize="9.5" LineBreakMode="WordWrap"
+                               TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
                     </VerticalStackLayout>
                 </Border>
                 </VerticalStackLayout>
@@ -1171,4 +1237,5 @@
 
         </VerticalStackLayout>
     </ScrollView>
+    </Grid>
 </ContentPage>

@@ -150,6 +150,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         // live — IsAdminEffective-gated cards on OTHER pages pick it up next time they load (every
         // page here reloads on OnAppearing), same as the rest of this app's load-on-appear convention.
         IsAdminEffective = _rolePreviewService.Resolve(_currentUserService.Current.Role) == Role.Admin;
+        ApplyEffectiveAdminUiDesign();
     }
 
     /// <summary>Logbook tab show/hide (2026-09-09) — the user's own explicit ask. Stored via <c>Preferences</c> (a per-device display setting, not User data — see LoadAsync/OnIsLogbookVisibleChanged) rather than a new Domain entity/table; applies live, see <c>AppShell.RebuildTabBar</c>'s own remarks.</summary>
@@ -411,6 +412,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         ProfileLastName = _currentUserService.Current.LastName ?? string.Empty;
         ProfilePhone = _currentUserService.Current.Phone ?? string.Empty;
         ProfileEmail = _currentUserService.Current.Email ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(ActivationEmailText))
+            ActivationEmailText = ProfileEmail;
         HasIncompleteProfile = string.IsNullOrWhiteSpace(ProfileFirstName) || string.IsNullOrWhiteSpace(ProfileLastName);
         SelectedRole = _currentUserService.Current.Role;
         // Both set explicitly here, not left to OnSelectedRoleChanged alone: Role.Admin is the
@@ -432,6 +435,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         LoadFontScale();
         LoadAccent();
         LoadChatAppearance();
+        LoadAdminUiDesign();
         RefreshBackgroundRunStatus();
         RefreshTunnelStatus();
         if (IsAdmin)
@@ -655,6 +659,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         {
             await _currentUserService.SetCurrentUserAsync(DisplayName, SelectedRole);
             await _currentUserService.UpdateProfileAsync(ProfileFirstName, ProfileLastName, ProfilePhone, ProfileEmail);
+            if (string.IsNullOrWhiteSpace(ActivationEmailText))
+                ActivationEmailText = ProfileEmail;
             HasIncompleteProfile = string.IsNullOrWhiteSpace(ProfileFirstName) || string.IsNullOrWhiteSpace(ProfileLastName);
             IsSaved = true;
 
@@ -789,6 +795,9 @@ public sealed partial class SettingsViewModel : ObservableObject
             RelayErrorMessage = "Zadejte platnou adresu relay serveru, např. ws://10.8.0.1:8080";
             return;
         }
+        // The e-mail already typed into the profile is the same one — never ask for it twice.
+        if (string.IsNullOrWhiteSpace(ActivationEmailText))
+            ActivationEmailText = ProfileEmail;
         if (string.IsNullOrWhiteSpace(ActivationEmailText))
         {
             RelayErrorMessage = "Zadejte svůj (nejlépe pracovní) e-mail.";

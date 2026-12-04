@@ -25,7 +25,7 @@ public partial class App : Application
 		var theme = mode switch { 1 => AppTheme.Light, 2 => AppTheme.Dark, _ => AppTheme.Unspecified };
 		if (Application.Current is { } app)
 			app.UserAppTheme = theme;
-		Infrastructure.ChatAppearance.Refresh();
+		Infrastructure.UiDesignSystem.Refresh();
 	}
 
 	private static void ApplySavedThemeMode()
@@ -90,9 +90,9 @@ public partial class App : Application
 		// than flashing the default first.
 		ApplySavedThemeMode();
 		ApplySavedFontScale();
-		Infrastructure.AccentPalette.ApplySaved();
+		Infrastructure.UiDesignSystem.Apply(TrustedAdminDevices.IsThisDevice() ? Role.Admin : Role.Modifier);
 		Infrastructure.ChatAppearance.ApplySaved();
-		RequestedThemeChanged += (_, _) => Infrastructure.ChatAppearance.Refresh();
+		RequestedThemeChanged += (_, _) => Infrastructure.UiDesignSystem.Refresh();
 
 		// Shared diagnostics log (2026-09-10) — a genuine crash is exactly the class of failure
 		// this log exists for (see IDiagnosticsReporter's own remarks): the one thing worse than an
@@ -2573,5 +2573,18 @@ public partial class App : Application
 
 		AppShell.ChatPageFactory.PendingKey = chatSessionId.ToString();
 		return $"{nameof(Views.ChatPage)}?chatSessionId={chatSessionId}";
+	}
+
+	/// <summary>Rebuilds the root Shell (used by the Admin-only style/layout preview card in Settings) so StaticResource-bound tabs pick up updated theme tokens.</summary>
+	public static void ReloadShellToSettings()
+	{
+		if (Current?.Windows.FirstOrDefault() is not { } window) return;
+		var shell = new AppShell();
+		window.Page = shell;
+		MainThread.BeginInvokeOnMainThread(async () =>
+		{
+			try { await shell.GoToAsync("//SettingsTab"); }
+			catch { /* best-effort */ }
+		});
 	}
 }
