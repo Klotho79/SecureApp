@@ -45,6 +45,7 @@ public static class UiDesignSystem
     ];
 
     private static Role _lastEffectiveRole = Role.Modifier;
+    private static (int Style, int Density, bool Dark)? _appliedSignature;
 
     public static bool IsAdminEligible(Role effectiveRole) => effectiveRole == Role.Admin;
 
@@ -99,6 +100,14 @@ public static class UiDesignSystem
         var styleIndex = admin ? GetSavedStylePreset() : 0;
         var densityIndex = admin ? GetSavedDensityPreset() : 0;
         var isDark = app.RequestedTheme == AppTheme.Dark;
+
+        // Idempotence guard (perf): every key written below is bound via DynamicResource by the
+        // implicit Page/Button/CardBorder styles, so rewriting them re-evaluates every live control in
+        // the app. Apply() runs on each dashboard/settings load — doing the work when nothing changed
+        // made animations and scrolling stutter. Only re-apply when the effective look really changed.
+        var signature = (styleIndex, densityIndex, isDark);
+        if (_appliedSignature == signature) return;
+        _appliedSignature = signature;
         var res = app.Resources;
 
         // 1. Surface & stroke palette per preset + light/dark mode
@@ -106,9 +115,9 @@ public static class UiDesignSystem
         {
             // A · Klinický papír
             1 => (
-                pageBg: Color.FromArgb(isDark ? "#12161A" : "#F2F5F8"),
+                pageBg: Color.FromArgb(isDark ? "#0F1317" : "#E8EEF3"),
                 cardBg: Color.FromArgb(isDark ? "#1B2127" : "#FFFFFF"),
-                cardStroke: Color.FromArgb(isDark ? "#2C353E" : "#DCE4EA"),
+                cardStroke: Color.FromArgb(isDark ? "#34414C" : "#BCCAD6"),
                 surfaceAlt: Color.FromArgb(isDark ? "#232B33" : "#E9EFF4"),
                 headingFont: "SpectralSemibold",
                 btnRadius: 8,
@@ -121,12 +130,12 @@ public static class UiDesignSystem
             ),
             // B · Taktický kokpit
             2 => (
-                pageBg: Color.FromArgb(isDark ? "#0D1115" : "#EEF2F5"),
+                pageBg: Color.FromArgb(isDark ? "#080B0E" : "#D9E1E8"),
                 cardBg: Color.FromArgb(isDark ? "#161C22" : "#FFFFFF"),
-                cardStroke: Color.FromArgb(isDark ? "#27323D" : "#CBD5DF"),
+                cardStroke: Color.FromArgb(isDark ? "#31404D" : "#8FA3B5"),
                 surfaceAlt: Color.FromArgb(isDark ? "#1E262E" : "#E3E9EE"),
                 headingFont: "PlexSans",
-                btnRadius: 6,
+                btnRadius: 3,
                 primaryLight: "#006D77",
                 primaryDark: "#2EC4B6",
                 accentSoftLight: "#D8EFEF",
@@ -136,12 +145,12 @@ public static class UiDesignSystem
             ),
             // C · Modulární Bento
             3 => (
-                pageBg: Color.FromArgb(isDark ? "#141619" : "#F5F7FA"),
+                pageBg: Color.FromArgb(isDark ? "#101215" : "#EDF1F6"),
                 cardBg: Color.FromArgb(isDark ? "#1E2228" : "#FFFFFF"),
-                cardStroke: Color.FromArgb(isDark ? "#262B33" : "#EAEEF2"),
+                cardStroke: Color.FromArgb(isDark ? "#2E343D" : "#D7DFE8"),
                 surfaceAlt: Color.FromArgb(isDark ? "#262B33" : "#EFF3F7"),
                 headingFont: "PlexSans",
-                btnRadius: 12,
+                btnRadius: 18,
                 primaryLight: "#1B6B93",
                 primaryDark: "#6BC4E8",
                 accentSoftLight: "#E1F0F8",

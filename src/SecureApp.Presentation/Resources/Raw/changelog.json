@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.1.58",
+    "code": 164,
+    "date": "4. 12. 2026",
+    "items": [
+      "Nástěnka a další stránky se už nepřekreslují zbytečně při každém otevření — mizí trhání animací při otevírání Rozpisu, Robotické operativy a Odpolední směny.",
+      "Robotická operativa a Odpolední směny se nově otevírají okamžitě (z poslední návštěvy) a čerstvá data z relaye se tiše doplní na pozadí, stejně jako u Rozpisu.",
+      "Design & Layout (jen Admin): výběr stylu se projeví hned, bez ručního „Obnovit rozhraní“."
+    ]
+  },
+  {
     "version": "0.1.56",
     "code": 162,
     "date": "3. 12. 2026",

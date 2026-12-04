@@ -379,7 +379,11 @@ public sealed partial class SettingsViewModel
         if (!_adminUiDesignLoaded || value < 0) return;
         Infrastructure.UiDesignSystem.SetStylePreset(value);
         ApplyEffectiveAdminUiDesign();
-        AdminUiDesignStatusText = "Styl použit. Pro plné přenačtení všech karet a lišt klepněte na „Obnovit rozhraní“.";
+        // 2026-12-04, user's own ask: don't make them click "Obnovit rozhraní" by hand after every
+        // style pick (felt like having to restart the app) — StaticResource-bound tabs only pick up
+        // the new tokens via a full Shell rebuild, so just do that automatically here.
+        App.ReloadShellToSettings();
+        AdminUiDesignStatusText = "Styl použit.";
     }
 
     partial void OnAdminDensityPresetIndexChanged(int value)

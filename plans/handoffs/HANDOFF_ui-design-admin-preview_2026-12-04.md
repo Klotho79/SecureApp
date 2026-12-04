@@ -4,6 +4,7 @@
 **Status:** IN PROGRESS (Admin-only engine + switchers + Windows build verified; Android build & remaining functional/UI polish ready for Claude)
 **Base commit:** `7487fbe` (`0.1.56 (162): Profily - Lekari: sloupce L1-L4 pro rychle nastaveni gradu`)
 **Design spec:** `plans/UI_DESIGN_PROPOSAL_2026-12-04.md`
+**Nový AGY návrh (výrazně odlišné palety, tvary karet, `Shell` + 3 layouty):** `plans/UI_DESIGN_PROPOSAL_AGY_2026-12-04.md`
 
 ---
 

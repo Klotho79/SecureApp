@@ -112,22 +112,48 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
     private void OnServiceChanged(object? sender, EventArgs e)
         => MainThread.BeginInvokeOnMainThread(() => _ = LoadAsync());
 
+    /// <summary>
+    /// Renders the cached calendar instantly (no network wait, no spinner) so opening Robotická
+    /// operativa / Odpolední směny feels as smooth as Rozpis, then always refreshes from the relay in
+    /// the background and silently patches in whatever changed. <see cref="IsLoading"/> — which drives
+    /// the page's RefreshView spinner — is only forced on when there is nothing cached to show yet
+    /// (true first-ever open); a manual pull-to-refresh already sets it itself via the gesture.
+    /// </summary>
     [RelayCommand]
     public async Task LoadAsync()
     {
-        IsLoading = true;
+        if (_calendar is null)
+        {
+            _calendar = _service.LoadCachedCalendar(CalendarId);
+            if (_calendar is not null)
+                Rebuild();
+        }
+
+        var hadCache = _calendar is not null;
+        if (!hadCache) IsLoading = true;
         try
         {
-            _calendar = await _service.GetCalendarAsync(CalendarId);
-            StatusErrorMessage = _calendar is null ? $"Relay zatím nezná {PageTitle} (starší verze relaye)." : null;
-            Rebuild();
+            var fresh = await _service.GetCalendarAsync(CalendarId);
+            if (fresh is not null)
+            {
+                _calendar = fresh;
+                StatusErrorMessage = null;
+                Rebuild();
+            }
+            else if (!hadCache)
+            {
+                StatusErrorMessage = $"Relay zatím nezná {PageTitle} (starší verze relaye).";
+            }
 
             if (IsRobot && _calendar is { CanManage: true, Imported: true })
                 _ = RefreshWorkbookTextAsync();
         }
         catch (Exception ex)
         {
-            StatusErrorMessage = $"Kalendář se nepodařilo načíst: {ex.Message}";
+            if (!hadCache)
+                StatusErrorMessage = $"Kalendář se nepodařilo načíst: {ex.Message}";
+            // else: the relay/network is unreachable right now — keep showing the cached calendar
+            // silently rather than replacing it with an error, same as Rozpis's background sync.
         }
         finally
         {

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using SecureApp.Domain.Interfaces.Repositories;
 using SecureApp.Domain.Interfaces.Services;
 using SecureApp.Presentation.Infrastructure;
@@ -52,8 +53,47 @@ public sealed class DutyCalendarService(ISecureVaultKeyStore vault, ITransportSe
         var path = calendarId == Robot ? "duty/calendar" : $"duty/calendar?calendar={calendarId}";
         var calendar = await GetJsonAsync<DutyCalendar>(path, ct, notFoundAsDefault: true);
         if (calendar is not null)
+        {
             Preferences.Default.Set(CanManagePreference, calendar.CanManage);
+            SaveCachedCalendar(calendarId, calendar);
+        }
         return calendar;
+    }
+
+    private static string CalendarCachePath(string calendarId) => Path.Combine(FileSystem.AppDataDirectory, "duty", $"calendar-{calendarId}.json");
+
+    /// <summary>
+    /// Last calendar this device fetched from the relay, persisted to disk. The page renders this
+    /// instantly on open (no network wait, no spinner) while <see cref="GetCalendarAsync"/> refreshes it
+    /// in the background and silently patches in whatever changed — the same local-first pattern
+    /// WorkplaceViewModel already uses for Rozpis. Returns null on first-ever open (nothing cached yet).
+    /// </summary>
+    public DutyCalendar? LoadCachedCalendar(string calendarId)
+    {
+        try
+        {
+            var path = CalendarCachePath(calendarId);
+            return File.Exists(path) ? JsonSerializer.Deserialize<DutyCalendar>(File.ReadAllText(path)) : null;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warning(nameof(DutyCalendarService), "reading the cached duty calendar failed", ex);
+            return null;
+        }
+    }
+
+    private static void SaveCachedCalendar(string calendarId, DutyCalendar calendar)
+    {
+        try
+        {
+            var path = CalendarCachePath(calendarId);
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, JsonSerializer.Serialize(calendar));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warning(nameof(DutyCalendarService), "caching the duty calendar failed (next open just waits on the network again)", ex);
+        }
     }
 
     public Task<DutyActionResult> ClaimAsync(DateOnly date, string calendarId = Robot, CancellationToken ct = default)
