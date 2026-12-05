@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.1.61",
+    "code": 167,
+    "date": "5. 12. 2026",
+    "items": [
+      "Kokpit rozložení Nástěnky (jen Admin): ploché emoji nahrazeny kreslenými ikonami, dlaždice mají nově i podtitulek a mřížka je přeskupená podle finálního návrhu."
+    ]
+  },
+  {
     "version": "0.1.60",
     "code": 166,
     "date": "5. 12. 2026",

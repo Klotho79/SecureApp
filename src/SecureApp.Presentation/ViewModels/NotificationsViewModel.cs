@@ -46,10 +46,14 @@ public sealed partial class NotificationsViewModel : ObservableObject
 
     public string NoticesButtonText => NoticeUnreadCount > 0 ? $"📢 Oznámení · nová {NoticeUnreadCount}" : "📢 Oznámení";
 
+    /// <summary>Kokpit tile subtitle (2026-12-05) — same unread count as <see cref="NoticesButtonText"/>, split out so the Kokpit tile can show it on its own second line instead of appended after the emoji title.</summary>
+    public string NoticesSubtitleText => NoticeUnreadCount > 0 ? $"Nových: {NoticeUnreadCount}" : "Vše přečteno";
+
     partial void OnNoticeUnreadCountChanged(int value)
     {
         OnPropertyChanged(nameof(HasUnreadNotices));
         OnPropertyChanged(nameof(NoticesButtonText));
+        OnPropertyChanged(nameof(NoticesSubtitleText));
     }
 
     /// <summary>Asks the archive (cached for a minute) what is unopened. Never blocks the dashboard and never shows an error — offline just leaves the button as it was.</summary>
