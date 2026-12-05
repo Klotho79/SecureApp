@@ -20,9 +20,9 @@ public static class UiDesignSystem
     public static IReadOnlyList<string> StylePresetChoices { get; } =
     [
         "Výchozí (aktuální)",
-        "A · Klinický papír",
-        "B · Taktický kokpit",
-        "C · Modulární Bento"
+        "A · Teplý editorial",
+        "B · Midnight Indigo",
+        "C · Švýcarský kontrast"
     ];
 
     public static IReadOnlyList<string> DensityPresetChoices { get; } =
@@ -113,50 +113,50 @@ public static class UiDesignSystem
         // 1. Surface & stroke palette per preset + light/dark mode
         var (pageBg, cardBg, cardStroke, surfaceAlt, headingFont, btnRadius, primaryLight, primaryDark, accentSoftLight, accentSoftDark, accentStrongLight, accentStrongDark) = styleIndex switch
         {
-            // A · Klinický papír
+            // A · Teplý editorial — slonovinové pozadí, krémové (ne bílé) karty, lesní zelená.
             1 => (
-                pageBg: Color.FromArgb(isDark ? "#0F1317" : "#E8EEF3"),
-                cardBg: Color.FromArgb(isDark ? "#1B2127" : "#FFFFFF"),
-                cardStroke: Color.FromArgb(isDark ? "#34414C" : "#BCCAD6"),
-                surfaceAlt: Color.FromArgb(isDark ? "#232B33" : "#E9EFF4"),
+                pageBg: Color.FromArgb(isDark ? "#171614" : "#F6F3EC"),
+                cardBg: Color.FromArgb(isDark ? "#22201D" : "#FFFDF9"),
+                cardStroke: Color.FromArgb(isDark ? "#35312B" : "#E9E2D2"),
+                surfaceAlt: Color.FromArgb(isDark ? "#2D2A25" : "#EDE7DA"),
                 headingFont: "SpectralSemibold",
-                btnRadius: 8,
-                primaryLight: "#125E7A",
-                primaryDark: "#67BEE0",
-                accentSoftLight: "#DFEEF4",
-                accentSoftDark: "#163544",
-                accentStrongLight: "#0D4A61",
-                accentStrongDark: "#8BD2EE"
+                btnRadius: 12,
+                primaryLight: "#1F5E4B",
+                primaryDark: "#6EC4A7",
+                accentSoftLight: "#E1EFEA",
+                accentSoftDark: "#1A352C",
+                accentStrongLight: "#154234",
+                accentStrongDark: "#9CE0C8"
             ),
-            // B · Taktický kokpit
+            // B · Midnight Indigo — chladná perlová plocha / hluboká námořnická modř, indigo akcent.
             2 => (
-                pageBg: Color.FromArgb(isDark ? "#080B0E" : "#D9E1E8"),
-                cardBg: Color.FromArgb(isDark ? "#161C22" : "#FFFFFF"),
-                cardStroke: Color.FromArgb(isDark ? "#31404D" : "#8FA3B5"),
-                surfaceAlt: Color.FromArgb(isDark ? "#1E262E" : "#E3E9EE"),
+                pageBg: Color.FromArgb(isDark ? "#0A0F1E" : "#EEF1F8"),
+                cardBg: Color.FromArgb(isDark ? "#131B2E" : "#F8FAFF"),
+                cardStroke: Color.FromArgb(isDark ? "#2B3B63" : "#D8DFEE"),
+                surfaceAlt: Color.FromArgb(isDark ? "#1A2540" : "#E3E8F4"),
                 headingFont: "PlexSans",
-                btnRadius: 3,
-                primaryLight: "#006D77",
-                primaryDark: "#2EC4B6",
-                accentSoftLight: "#D8EFEF",
-                accentSoftDark: "#113236",
-                accentStrongLight: "#004E56",
-                accentStrongDark: "#6EE7DC"
+                btnRadius: 8,
+                primaryLight: "#3B49DF",
+                primaryDark: "#38BDF8",
+                accentSoftLight: "#E5E8FC",
+                accentSoftDark: "#162C46",
+                accentStrongLight: "#2833A8",
+                accentStrongDark: "#7DD3FC"
             ),
-            // C · Modulární Bento
+            // C · Švýcarský kontrast — neutrální šedá, ostré hrany, barva jen jako signál.
             3 => (
-                pageBg: Color.FromArgb(isDark ? "#101215" : "#EDF1F6"),
-                cardBg: Color.FromArgb(isDark ? "#1E2228" : "#FFFFFF"),
-                cardStroke: Color.FromArgb(isDark ? "#2E343D" : "#D7DFE8"),
-                surfaceAlt: Color.FromArgb(isDark ? "#262B33" : "#EFF3F7"),
+                pageBg: Color.FromArgb(isDark ? "#0D0D0E" : "#F2F2F0"),
+                cardBg: Color.FromArgb(isDark ? "#171719" : "#FFFFFF"),
+                cardStroke: Color.FromArgb(isDark ? "#2E2E32" : "#C9C9C4"),
+                surfaceAlt: Color.FromArgb(isDark ? "#222226" : "#E6E6E2"),
                 headingFont: "PlexSans",
-                btnRadius: 18,
-                primaryLight: "#1B6B93",
-                primaryDark: "#6BC4E8",
-                accentSoftLight: "#E1F0F8",
-                accentSoftDark: "#16303E",
-                accentStrongLight: "#124E6C",
-                accentStrongDark: "#8DD5F2"
+                btnRadius: 4,
+                primaryLight: "#141517",
+                primaryDark: "#F5F5F5",
+                accentSoftLight: "#E7EEFB",
+                accentSoftDark: "#172334",
+                accentStrongLight: "#1D4ED8",
+                accentStrongDark: "#60A5FA"
             ),
             // 0 · Výchozí (současný vzhled 1:1)
             _ => (
@@ -191,18 +191,23 @@ public static class UiDesignSystem
         res["AccentStrongDark"] = Color.FromArgb(accentStrongDark);
         res["SurfaceAlt"] = Color.FromArgb(styleIndex switch
         {
-            1 => "#E9EFF4",
-            2 => "#E3E9EE",
-            3 => "#EFF3F7",
+            1 => "#EDE7DA",
+            2 => "#E3E8F4",
+            3 => "#E6E6E2",
             _ => "#EEF2F5"
         });
         res["SurfaceAltDark"] = Color.FromArgb(styleIndex switch
         {
-            1 => "#232B33",
-            2 => "#1E262E",
-            3 => "#262B33",
+            1 => "#2D2A25",
+            2 => "#1A2540",
+            3 => "#222226",
             _ => "#232729"
         });
+
+        // Entry/Editor/Picker/.../SearchBar fill: Transparent for the baseline style (unchanged
+        // look for everyone), the style's own SurfaceAlt otherwise so inputs don't just show the
+        // white/cream card behind them.
+        res["ThemeInputBg"] = styleIndex == 0 ? Colors.Transparent : surfaceAlt;
 
         // Re-apply user's custom accent color if saved, then refresh chat bubbles
         AccentPalette.ApplySaved();

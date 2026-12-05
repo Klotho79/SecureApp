@@ -73,4 +73,10 @@
     <Color x:Key="ThemePageBg">White</Color>
     <Color x:Key="ThemeCardBg">White</Color>
     <Color x:Key="ThemeSurfaceAlt">#EEF2F5</Color>
+
+    <!-- Entry/Editor/Picker/.../SearchBar fill (2026-12-05) — Transparent by default so the
+         baseline look (and every non-Admin device) is unchanged; non-baseline UiDesignSystem
+         presets set this to their own SurfaceAlt so inputs don't just show the white card behind
+         them ("textová pole jsou bílá" complaint). -->
+    <Color x:Key="ThemeInputBg">Transparent</Color>
 </ResourceDictionary>

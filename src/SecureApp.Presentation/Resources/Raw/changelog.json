@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.1.59",
+    "code": 165,
+    "date": "5. 12. 2026",
+    "items": [
+      "Design & Layout (jen Admin): 3 nové, opravdu odlišné vzhledy — Teplý editorial, Midnight Indigo, Švýcarský kontrast (dřív se lišila jen barva pozadí).",
+      "Opraveno: vstupní pole (textová pole, výběry data/času) už nejsou bílá na bílé kartě u nových stylů; Výchozí vzhled beze změny."
+    ]
+  },
+  {
     "version": "0.1.58",
     "code": 164,
     "date": "4. 12. 2026",
