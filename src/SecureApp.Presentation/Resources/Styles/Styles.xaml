@@ -24,6 +24,11 @@
     <Thickness x:Key="ThemeCardMargin">0,4</Thickness>
     <Thickness x:Key="ThemeButtonPadding">14,10</Thickness>
     <x:Int32 x:Key="ThemeButtonCornerRadius">8</x:Int32>
+    <!-- Flat, already light/dark-resolved accent tokens (2026-12-05 bugfix, see UiDesignSystem.Apply's
+         own remark) — these defaults match baseline Light-mode Primary/AccentSoft/AccentStrong 1:1. -->
+    <Color x:Key="ThemeAccent">#14688A</Color>
+    <Color x:Key="ThemeAccentSoft">#E3F0F5</Color>
+    <Color x:Key="ThemeAccentStrong">#0D4E64</Color>
 
     <Style TargetType="ActivityIndicator">
         <Setter Property="Color" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource White}}" />
@@ -46,7 +51,7 @@
 
     <Style TargetType="Button">
         <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource PrimaryDarkText}}" />
-        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+        <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
         <Setter Property="FontFamily" Value="PlexSans"/>
         <Setter Property="FontSize" Value="{DynamicResource AppFontSize}"/>
         <Setter Property="BorderWidth" Value="0"/>
@@ -92,7 +97,7 @@
         <Setter Property="HeightRequest" Value="38" />
         <Setter Property="StrokeThickness" Value="0" />
         <Setter Property="StrokeShape" Value="RoundRectangle 11" />
-        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource AccentSoft}, Dark={StaticResource AccentSoftDark}}" />
+        <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccentSoft}" />
         <Setter Property="HorizontalOptions" Value="Center" />
         <Setter Property="VerticalOptions" Value="Center" />
     </Style>
@@ -101,7 +106,7 @@
         <Setter Property="HorizontalOptions" Value="Center" />
         <Setter Property="VerticalOptions" Value="Center" />
         <Setter Property="HorizontalTextAlignment" Value="Center" />
-        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+        <Setter Property="TextColor" Value="{DynamicResource ThemeAccentStrong}" />
     </Style>
 
     <!-- Lower-emphasis button variant (Copy, Disconnect, filter/search actions) — outlined
@@ -112,8 +117,8 @@
          (small, deliberate duplication, not an oversight). -->
     <Style x:Key="SecondaryButton" TargetType="Button">
         <Setter Property="BackgroundColor" Value="Transparent" />
-        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
-        <Setter Property="BorderColor" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+        <Setter Property="TextColor" Value="{DynamicResource ThemeAccent}" />
+        <Setter Property="BorderColor" Value="{DynamicResource ThemeAccent}" />
         <Setter Property="BorderWidth" Value="1.5" />
         <Setter Property="FontFamily" Value="PlexSans" />
         <Setter Property="FontSize" Value="{DynamicResource AppFontSize}" />
@@ -142,7 +147,7 @@
          SecondaryButton above — BasedOn is a StaticResource lookup, resolved top-down in this
          dictionary, so a forward reference to a not-yet-declared style here crashed app startup. -->
     <Style x:Key="PillButton" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
-        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+        <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
         <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource PrimaryDarkText}}" />
         <Setter Property="BorderWidth" Value="0" />
         <Setter Property="CornerRadius" Value="999" />

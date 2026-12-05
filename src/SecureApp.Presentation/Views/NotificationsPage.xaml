@@ -53,7 +53,7 @@
             <Button Text="{Binding NoticesButtonText}" Style="{StaticResource SecondaryButton}" FontSize="11" Clicked="OnNoticesClicked">
                 <Button.Triggers>
                     <DataTrigger TargetType="Button" Binding="{Binding HasUnreadNotices}" Value="True">
-                        <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                        <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                         <Setter Property="TextColor" Value="{StaticResource White}" />
                         <Setter Property="FontAttributes" Value="Bold" />
                     </DataTrigger>
@@ -184,7 +184,7 @@
                             <VerticalStackLayout Grid.Column="0" Spacing="2">
                                 <Label Text="Můj dnešek" Style="{StaticResource SectionHeader}" Margin="0" />
                                 <Label Text="{Binding TodaySummaryText}" FontSize="11" LineBreakMode="TailTruncation"
-                                       TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                                       TextColor="{DynamicResource ThemeAccentStrong}" />
                             </VerticalStackLayout>
                             <Button Grid.Column="1" Text="Tabule sálů ›" Style="{StaticResource PillButton}" FontSize="10" Padding="10,0" MinimumHeightRequest="32" MinimumWidthRequest="0" VerticalOptions="Start" Clicked="OnRoomStatusClicked" />
                         </Grid>
@@ -247,9 +247,9 @@
                             <Border Style="{StaticResource IconBadge}">
                                 <Grid WidthRequest="18" HeightRequest="18">
                                     <Border StrokeThickness="1.6" StrokeShape="RoundRectangle 3" BackgroundColor="Transparent" Margin="0,3,0,0"
-                                            Stroke="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                                            Stroke="{DynamicResource ThemeAccentStrong}" />
                                     <BoxView HeightRequest="3" VerticalOptions="Start" Margin="2,3,2,0"
-                                             Color="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                                             Color="{DynamicResource ThemeAccentStrong}" />
                                 </Grid>
                             </Border>
                             <Label Text="Rozpis" FontSize="13" FontAttributes="Bold" />
@@ -284,7 +284,7 @@
                     <Border Grid.Column="0" Style="{StaticResource CardBorder}" Margin="0" Padding="8,10">
                         <Border.Triggers>
                             <DataTrigger TargetType="Border" Binding="{Binding HasUnreadNotices}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                             </DataTrigger>
                         </Border.Triggers>
                         <Border.GestureRecognizers>
@@ -293,9 +293,9 @@
                         <VerticalStackLayout Spacing="4" HorizontalOptions="Center">
                             <Border Style="{StaticResource IconBadge}" WidthRequest="32" HeightRequest="32" HorizontalOptions="Center">
                                 <Grid WidthRequest="16" HeightRequest="16">
-                                    <Polygon Points="2,6 9,3 9,13 2,10" Fill="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                                    <Polygon Points="2,6 9,3 9,13 2,10" Fill="{DynamicResource ThemeAccentStrong}" />
                                     <BoxView WidthRequest="3" HeightRequest="6" HorizontalOptions="Start" VerticalOptions="Center" Margin="0,0,0,0"
-                                             Color="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                                             Color="{DynamicResource ThemeAccentStrong}" />
                                 </Grid>
                                 <Border.Triggers>
                                     <DataTrigger TargetType="Border" Binding="{Binding HasUnreadNotices}" Value="True">
@@ -330,7 +330,7 @@
                             <Border Style="{StaticResource IconBadge}" WidthRequest="32" HeightRequest="32" HorizontalOptions="Center">
                                 <Border StrokeThickness="0" StrokeShape="RoundRectangle 3" WidthRequest="7" HeightRequest="12" Rotation="45"
                                         HorizontalOptions="Center" VerticalOptions="Center"
-                                        BackgroundColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                                        BackgroundColor="{DynamicResource ThemeAccentStrong}" />
                             </Border>
                             <Label Text="Kontakty" FontSize="11.5" FontAttributes="Bold" HorizontalTextAlignment="Center" LineBreakMode="TailTruncation" />
                             <Label Text="Telefonní seznam" FontSize="9.5" HorizontalTextAlignment="Center" LineBreakMode="TailTruncation"
@@ -345,13 +345,13 @@
                         <VerticalStackLayout Spacing="4" HorizontalOptions="Center">
                             <Border Style="{StaticResource IconBadge}" WidthRequest="32" HeightRequest="32" HorizontalOptions="Center">
                                 <Grid WidthRequest="16" HeightRequest="16">
-                                    <Ellipse Stroke="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}"
+                                    <Ellipse Stroke="{DynamicResource ThemeAccentStrong}"
                                              StrokeThickness="1.6" Fill="Transparent" WidthRequest="15" HeightRequest="15"
                                              HorizontalOptions="Center" VerticalOptions="Center" />
                                     <BoxView WidthRequest="1.6" HeightRequest="5" HorizontalOptions="Center" VerticalOptions="Center" Margin="0,-3,0,0"
-                                             Color="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                                             Color="{DynamicResource ThemeAccentStrong}" />
                                     <BoxView WidthRequest="4" HeightRequest="1.6" HorizontalOptions="Center" VerticalOptions="Center" Margin="2,0,0,0"
-                                             Color="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                                             Color="{DynamicResource ThemeAccentStrong}" />
                                 </Grid>
                             </Border>
                             <Label Text="Odpolední" FontSize="11.5" FontAttributes="Bold" HorizontalTextAlignment="Center" LineBreakMode="TailTruncation" />
@@ -371,9 +371,9 @@
                             <Border Style="{StaticResource IconBadge}" WidthRequest="32" HeightRequest="32" HorizontalOptions="Center">
                                 <Grid WidthRequest="16" HeightRequest="16">
                                     <Border StrokeThickness="1.6" StrokeShape="RoundRectangle 3" BackgroundColor="Transparent"
-                                            Stroke="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                                            Stroke="{DynamicResource ThemeAccentStrong}" />
                                     <Ellipse WidthRequest="5" HeightRequest="5" HorizontalOptions="Center" VerticalOptions="Center"
-                                             Fill="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                                             Fill="{DynamicResource ThemeAccentStrong}" />
                                 </Grid>
                             </Border>
                             <Label Text="Robotická op." FontSize="11" FontAttributes="Bold" HorizontalTextAlignment="Center" LineBreakMode="TailTruncation" MaxLines="2" />
@@ -411,7 +411,7 @@
                                 </Border.GestureRecognizers>
                                 <Border.Triggers>
                                     <DataTrigger TargetType="Border" Binding="{Binding IsSelected}" Value="True">
-                                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                                        <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccentStrong}" />
                                     </DataTrigger>
                                 </Border.Triggers>
                                 <Label Text="{Binding Label}" Style="{StaticResource ChipLabel}">
@@ -465,7 +465,7 @@
                                 <Grid.GestureRecognizers>
                                     <TapGestureRecognizer Command="{Binding ToggleExpandedCommand}" />
                                 </Grid.GestureRecognizers>
-                                <Label Grid.Column="0" Text="{Binding Name, StringFormat='{0} ▾'}" FontSize="11" FontAttributes="Bold" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}">
+                                <Label Grid.Column="0" Text="{Binding Name, StringFormat='{0} ▾'}" FontSize="11" FontAttributes="Bold" TextColor="{DynamicResource ThemeAccentStrong}">
                                     <Label.Triggers>
                                         <DataTrigger TargetType="Label" Binding="{Binding IsExpanded}" Value="False">
                                             <Setter Property="Text" Value="{Binding Name, StringFormat='{0} ▸'}" />

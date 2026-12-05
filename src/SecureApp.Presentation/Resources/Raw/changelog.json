@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.1.62",
+    "code": 168,
+    "date": "5. 12. 2026",
+    "items": [
+      "Opraveno: přepínač Vizuální styl (jen Admin) teď skutečně mění barvu tlačítek a ikon, ne jen pozadí karet — původně byla zamrzlá na výchozí barvě kvůli chybě v předávání barvy při startu appky."
+    ]
+  },
+  {
     "version": "0.1.61",
     "code": 167,
     "date": "5. 12. 2026",

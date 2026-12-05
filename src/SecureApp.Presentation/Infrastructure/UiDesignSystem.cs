@@ -213,6 +213,19 @@ public static class UiDesignSystem
         // white/cream card behind them.
         res["ThemeInputBg"] = styleIndex == 0 ? Colors.Transparent : surfaceAlt;
 
+        // Flat, already light/dark-resolved accent tokens (2026-12-05 bugfix) — Styles.xaml's Button/
+        // SecondaryButton/PillButton/IconBadge previously read Primary/PrimaryDark/AccentSoft/AccentStrong
+        // through "{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}".
+        // A StaticResource nested inside another markup extension's property is resolved ONCE, at Style-
+        // parse time (app startup) — overwriting res["Primary"] etc. below every time the user switches
+        // preset never reached those buttons, so every button/badge across the whole app stayed the
+        // baseline teal forever ("jen podbarvení pár polí se mění" — user report 2026-12-05). Fixed by
+        // computing the dark/light choice here (same pattern as ThemeCardBg above) and pointing those
+        // Setters at a plain DynamicResource instead, which DOES re-evaluate live.
+        res["ThemeAccent"] = Color.FromArgb(isDark ? primaryDark : primaryLight);
+        res["ThemeAccentSoft"] = Color.FromArgb(isDark ? accentSoftDark : accentSoftLight);
+        res["ThemeAccentStrong"] = Color.FromArgb(isDark ? accentStrongDark : accentStrongLight);
+
         // Re-apply user's custom accent color if saved, then refresh chat bubbles
         AccentPalette.ApplySaved();
         ChatAppearance.Refresh();
