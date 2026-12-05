@@ -83,6 +83,27 @@
         <Setter Property="Margin" Value="{DynamicResource ThemeCardMargin}" />
     </Style>
 
+    <!-- Icon badge (2026-12-05) — a colored rounded-square "chip" behind a dashboard tile's emoji,
+         replacing a bare icon Label (matches the "ARIM II" reference mockups). Colors come from
+         AccentSoft/AccentStrong, which UiDesignSystem.Apply() already re-tints per style, so this
+         automatically follows whichever Admin preset is active with no extra tokens. -->
+    <Style x:Key="IconBadge" TargetType="Border">
+        <Setter Property="WidthRequest" Value="38" />
+        <Setter Property="HeightRequest" Value="38" />
+        <Setter Property="StrokeThickness" Value="0" />
+        <Setter Property="StrokeShape" Value="RoundRectangle 11" />
+        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource AccentSoft}, Dark={StaticResource AccentSoftDark}}" />
+        <Setter Property="HorizontalOptions" Value="Center" />
+        <Setter Property="VerticalOptions" Value="Center" />
+    </Style>
+    <Style x:Key="IconBadgeLabel" TargetType="Label">
+        <Setter Property="FontSize" Value="17" />
+        <Setter Property="HorizontalOptions" Value="Center" />
+        <Setter Property="VerticalOptions" Value="Center" />
+        <Setter Property="HorizontalTextAlignment" Value="Center" />
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+    </Style>
+
     <!-- Lower-emphasis button variant (Copy, Disconnect, filter/search actions) — outlined
          instead of filled, so not every button on a page shouts equally loud. MAUI has no
          WPF-style "{StaticResource {x:Type Button}}" BasedOn lookup for the implicit Button
@@ -114,6 +135,17 @@
                 </VisualStateGroup>
             </VisualStateGroupList>
         </Setter>
+    </Style>
+
+    <!-- Solid filled pill button (2026-12-05) — the reference mockups' bold "Tabule sálů ›" CTA;
+         SecondaryButton is outline-only, the plain Button style isn't a full pill. Must come AFTER
+         SecondaryButton above — BasedOn is a StaticResource lookup, resolved top-down in this
+         dictionary, so a forward reference to a not-yet-declared style here crashed app startup. -->
+    <Style x:Key="PillButton" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource PrimaryDarkText}}" />
+        <Setter Property="BorderWidth" Value="0" />
+        <Setter Property="CornerRadius" Value="999" />
     </Style>
 
     <!-- Settings sub-tab chip (2026-10-11) — a smaller SecondaryButton for the second-level nav

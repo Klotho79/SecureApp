@@ -2579,10 +2579,16 @@ public partial class App : Application
 	public static void ReloadShellToSettings()
 	{
 		if (Current?.Windows.FirstOrDefault() is not { } window) return;
-		var shell = new AppShell();
-		window.Page = shell;
+		// 2026-12-05 crash fix: this is now called directly from a Picker's SelectedIndexChanged
+		// (via the ObservableProperty setter), so we're still inside that control's own native
+		// event callback here. Tearing down window.Page (destroying the whole visual tree,
+		// including that very Picker) synchronously on the same call stack crashed on both Android
+		// and Windows. Deferring everything to the next main-thread dispatch loop iteration lets
+		// the native callback return first.
 		MainThread.BeginInvokeOnMainThread(async () =>
 		{
+			var shell = new AppShell();
+			window.Page = shell;
 			try { await shell.GoToAsync("//SettingsTab"); }
 			catch { /* best-effort */ }
 		});

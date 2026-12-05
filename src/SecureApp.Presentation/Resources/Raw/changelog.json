@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.1.60",
+    "code": 166,
+    "date": "5. 12. 2026",
+    "items": [
+      "Opraven pád appky při přepnutí Admin UI stylu (nebo hned při startu appky, pokud byl nastaven nebaseline styl).",
+      "Design & Layout (jen Admin): 3 styly přejmenovány a přebarveny podle finálního návrhu — Clean Clinical, Night Shift Pro, Soft Medical Bento.",
+      "Kokpit rozložení Nástěnky (jen Admin): barevné odznaky ikon a plné tlačítko „Tabule sálů“ místo plochých emoji."
+    ]
+  },
+  {
     "version": "0.1.59",
     "code": 165,
     "date": "5. 12. 2026",

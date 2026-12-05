@@ -186,7 +186,7 @@
                                 <Label Text="{Binding TodaySummaryText}" FontSize="11" LineBreakMode="TailTruncation"
                                        TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
                             </VerticalStackLayout>
-                            <Button Grid.Column="1" Text="Tabule sálů ›" Style="{StaticResource SecondaryButton}" FontSize="10" Padding="10,0" MinimumHeightRequest="32" MinimumWidthRequest="0" VerticalOptions="Start" Clicked="OnRoomStatusClicked" />
+                            <Button Grid.Column="1" Text="Tabule sálů ›" Style="{StaticResource PillButton}" FontSize="10" Padding="10,0" MinimumHeightRequest="32" MinimumWidthRequest="0" VerticalOptions="Start" Clicked="OnRoomStatusClicked" />
                         </Grid>
 
                         <VerticalStackLayout Spacing="8" IsVisible="{Binding CanSeeRoomStatus}" BindableLayout.ItemsSource="{Binding MyRoomStatusRows}">
@@ -242,7 +242,9 @@
                             <TapGestureRecognizer Tapped="OnWorkplaceClicked" />
                         </Border.GestureRecognizers>
                         <HorizontalStackLayout Spacing="8">
-                            <Label Text="📅" FontSize="16" VerticalOptions="Center" />
+                            <Border Style="{StaticResource IconBadge}">
+                                <Label Text="📅" Style="{StaticResource IconBadgeLabel}" />
+                            </Border>
                             <Label Text="Rozpis" FontSize="12" FontAttributes="Bold" VerticalOptions="Center" />
                         </HorizontalStackLayout>
                     </Border>
@@ -253,7 +255,9 @@
                             <TapGestureRecognizer Tapped="OnAcuteStatesClicked" />
                         </Border.GestureRecognizers>
                         <HorizontalStackLayout Spacing="8">
-                            <Label Text="🚨" FontSize="16" VerticalOptions="Center" />
+                            <Border Style="{StaticResource IconBadge}" BackgroundColor="{AppThemeBinding Light={StaticResource Danger}, Dark={StaticResource DangerDark}}">
+                                <Label Text="🚨" Style="{StaticResource IconBadgeLabel}" TextColor="White" />
+                            </Border>
                             <Label Text="Akutní stavy" FontSize="12" FontAttributes="Bold" VerticalOptions="Center"
                                    TextColor="{AppThemeBinding Light={StaticResource Danger}, Dark={StaticResource DangerDark}}" />
                         </HorizontalStackLayout>
@@ -268,13 +272,18 @@
                         <Border.GestureRecognizers>
                             <TapGestureRecognizer Tapped="OnNoticesClicked" />
                         </Border.GestureRecognizers>
-                        <Label Text="{Binding NoticesButtonText}" FontSize="11.5" FontAttributes="Bold" VerticalOptions="Center" LineBreakMode="TailTruncation">
-                            <Label.Triggers>
-                                <DataTrigger TargetType="Label" Binding="{Binding HasUnreadNotices}" Value="True">
-                                    <Setter Property="TextColor" Value="{StaticResource White}" />
-                                </DataTrigger>
-                            </Label.Triggers>
-                        </Label>
+                        <HorizontalStackLayout Spacing="8">
+                            <Border Style="{StaticResource IconBadge}">
+                                <Label Text="📣" Style="{StaticResource IconBadgeLabel}" />
+                            </Border>
+                            <Label Text="{Binding NoticesButtonText}" FontSize="11.5" FontAttributes="Bold" VerticalOptions="Center" LineBreakMode="TailTruncation">
+                                <Label.Triggers>
+                                    <DataTrigger TargetType="Label" Binding="{Binding HasUnreadNotices}" Value="True">
+                                        <Setter Property="TextColor" Value="{StaticResource White}" />
+                                    </DataTrigger>
+                                </Label.Triggers>
+                            </Label>
+                        </HorizontalStackLayout>
                     </Border>
 
                     <Border Grid.Row="1" Grid.Column="1" Style="{StaticResource CardBorder}" Margin="0" Padding="10,9">
@@ -282,7 +291,9 @@
                             <TapGestureRecognizer Tapped="OnContactsClicked" />
                         </Border.GestureRecognizers>
                         <HorizontalStackLayout Spacing="8">
-                            <Label Text="☎" FontSize="16" VerticalOptions="Center" />
+                            <Border Style="{StaticResource IconBadge}">
+                                <Label Text="☎" Style="{StaticResource IconBadgeLabel}" />
+                            </Border>
                             <Label Text="Kontakty" FontSize="12" FontAttributes="Bold" VerticalOptions="Center" />
                         </HorizontalStackLayout>
                     </Border>
@@ -292,7 +303,9 @@
                             <TapGestureRecognizer Tapped="OnDutyCalendarClicked" />
                         </Border.GestureRecognizers>
                         <HorizontalStackLayout Spacing="8">
-                            <Label Text="📅" FontSize="15" VerticalOptions="Center" />
+                            <Border Style="{StaticResource IconBadge}" WidthRequest="32" HeightRequest="32">
+                                <Label Text="📅" Style="{StaticResource IconBadgeLabel}" FontSize="15" />
+                            </Border>
                             <Label Text="Robotická op." FontSize="11.5" FontAttributes="Bold" VerticalOptions="Center" LineBreakMode="TailTruncation" />
                         </HorizontalStackLayout>
                     </Border>
@@ -302,7 +315,9 @@
                             <TapGestureRecognizer Tapped="OnAfternoonShiftsClicked" />
                         </Border.GestureRecognizers>
                         <HorizontalStackLayout Spacing="8">
-                            <Label Text="🕑" FontSize="15" VerticalOptions="Center" />
+                            <Border Style="{StaticResource IconBadge}" WidthRequest="32" HeightRequest="32">
+                                <Label Text="🕑" Style="{StaticResource IconBadgeLabel}" FontSize="15" />
+                            </Border>
                             <Label Text="Odpolední" FontSize="11.5" FontAttributes="Bold" VerticalOptions="Center" LineBreakMode="TailTruncation" />
                         </HorizontalStackLayout>
                     </Border>

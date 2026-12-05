@@ -20,9 +20,9 @@ public static class UiDesignSystem
     public static IReadOnlyList<string> StylePresetChoices { get; } =
     [
         "Výchozí (aktuální)",
-        "A · Teplý editorial",
-        "B · Midnight Indigo",
-        "C · Švýcarský kontrast"
+        "A · Clean Clinical",
+        "B · Night Shift Pro",
+        "C · Soft Medical Bento"
     ];
 
     public static IReadOnlyList<string> DensityPresetChoices { get; } =
@@ -111,54 +111,58 @@ public static class UiDesignSystem
         var res = app.Resources;
 
         // 1. Surface & stroke palette per preset + light/dark mode
+        // 2026-12-05: replaced with the 3 "ARIM II" reference mockups the user approved (exact
+        // page/card/accent hex from that design). A shared RoundRectangle/Shadow *instance* handed
+        // to every CardBorder via DynamicResource crashed the app (each Border fights to become
+        // that one object's Parent) — depth here is stroke-color-only, no shared shape/shadow object.
         var (pageBg, cardBg, cardStroke, surfaceAlt, headingFont, btnRadius, primaryLight, primaryDark, accentSoftLight, accentSoftDark, accentStrongLight, accentStrongDark) = styleIndex switch
         {
-            // A · Teplý editorial — slonovinové pozadí, krémové (ne bílé) karty, lesní zelená.
+            // A · Clean Clinical — light blue-gray plane, crisp white cards, sky-blue accent.
             1 => (
-                pageBg: Color.FromArgb(isDark ? "#171614" : "#F6F3EC"),
-                cardBg: Color.FromArgb(isDark ? "#22201D" : "#FFFDF9"),
-                cardStroke: Color.FromArgb(isDark ? "#35312B" : "#E9E2D2"),
-                surfaceAlt: Color.FromArgb(isDark ? "#2D2A25" : "#EDE7DA"),
-                headingFont: "SpectralSemibold",
-                btnRadius: 12,
-                primaryLight: "#1F5E4B",
-                primaryDark: "#6EC4A7",
-                accentSoftLight: "#E1EFEA",
-                accentSoftDark: "#1A352C",
-                accentStrongLight: "#154234",
-                accentStrongDark: "#9CE0C8"
-            ),
-            // B · Midnight Indigo — chladná perlová plocha / hluboká námořnická modř, indigo akcent.
-            2 => (
-                pageBg: Color.FromArgb(isDark ? "#0A0F1E" : "#EEF1F8"),
-                cardBg: Color.FromArgb(isDark ? "#131B2E" : "#F8FAFF"),
-                cardStroke: Color.FromArgb(isDark ? "#2B3B63" : "#D8DFEE"),
-                surfaceAlt: Color.FromArgb(isDark ? "#1A2540" : "#E3E8F4"),
+                pageBg: Color.FromArgb(isDark ? "#121823" : "#F2F5F9"),
+                cardBg: Color.FromArgb(isDark ? "#1B2430" : "#FFFFFF"),
+                cardStroke: Color.FromArgb(isDark ? "#2A3444" : "#E4EAF0"),
+                surfaceAlt: Color.FromArgb(isDark ? "#222C3A" : "#E8EEF4"),
                 headingFont: "PlexSans",
-                btnRadius: 8,
-                primaryLight: "#3B49DF",
+                btnRadius: 14,
+                primaryLight: "#0284C7",
                 primaryDark: "#38BDF8",
-                accentSoftLight: "#E5E8FC",
-                accentSoftDark: "#162C46",
-                accentStrongLight: "#2833A8",
+                accentSoftLight: "#E3F2FB",
+                accentSoftDark: "#16283A",
+                accentStrongLight: "#075985",
                 accentStrongDark: "#7DD3FC"
             ),
-            // C · Švýcarský kontrast — neutrální šedá, ostré hrany, barva jen jako signál.
-            3 => (
-                pageBg: Color.FromArgb(isDark ? "#0D0D0E" : "#F2F2F0"),
-                cardBg: Color.FromArgb(isDark ? "#171719" : "#FFFFFF"),
-                cardStroke: Color.FromArgb(isDark ? "#2E2E32" : "#C9C9C4"),
-                surfaceAlt: Color.FromArgb(isDark ? "#222226" : "#E6E6E2"),
+            // B · Night Shift Pro — deep navy console in Dark, cool slate in Light, azure accent.
+            2 => (
+                pageBg: Color.FromArgb(isDark ? "#0B1120" : "#E7ECF4"),
+                cardBg: Color.FromArgb(isDark ? "#151F32" : "#FFFFFF"),
+                cardStroke: Color.FromArgb(isDark ? "#28354D" : "#D7DEE9"),
+                surfaceAlt: Color.FromArgb(isDark ? "#1A2538" : "#DEE5F0"),
                 headingFont: "PlexSans",
-                btnRadius: 4,
-                primaryLight: "#141517",
-                primaryDark: "#F5F5F5",
-                accentSoftLight: "#E7EEFB",
-                accentSoftDark: "#172334",
-                accentStrongLight: "#1D4ED8",
-                accentStrongDark: "#60A5FA"
+                btnRadius: 10,
+                primaryLight: "#0369A1",
+                primaryDark: "#38BDF8",
+                accentSoftLight: "#E1F0FB",
+                accentSoftDark: "#16324A",
+                accentStrongLight: "#075985",
+                accentStrongDark: "#7DD3FC"
             ),
-            // 0 · Výchozí (současný vzhled 1:1)
+            // C · Soft Medical Bento — warm ivory plane, white cards, sage-green accent.
+            3 => (
+                pageBg: Color.FromArgb(isDark ? "#15140F" : "#F8F7F4"),
+                cardBg: Color.FromArgb(isDark ? "#201F1A" : "#FFFFFF"),
+                cardStroke: Color.FromArgb(isDark ? "#302E26" : "#ECE9E2"),
+                surfaceAlt: Color.FromArgb(isDark ? "#262520" : "#F1EEE7"),
+                headingFont: "SpectralSemibold",
+                btnRadius: 18,
+                primaryLight: "#2A7B6F",
+                primaryDark: "#6FC9BB",
+                accentSoftLight: "#E3F2EF",
+                accentSoftDark: "#16302B",
+                accentStrongLight: "#1F5A51",
+                accentStrongDark: "#8FE0D1"
+            ),
+            // 0 · Výchozí (současný vzhled 1:1 — žádný stín, radius 12, beze změny)
             _ => (
                 pageBg: Color.FromArgb(isDark ? "#1B1F22" : "#FFFFFF"),
                 cardBg: Color.FromArgb(isDark ? "#26292C" : "#FFFFFF"),
@@ -191,16 +195,16 @@ public static class UiDesignSystem
         res["AccentStrongDark"] = Color.FromArgb(accentStrongDark);
         res["SurfaceAlt"] = Color.FromArgb(styleIndex switch
         {
-            1 => "#EDE7DA",
-            2 => "#E3E8F4",
-            3 => "#E6E6E2",
+            1 => "#E8EEF4",
+            2 => "#DEE5F0",
+            3 => "#F1EEE7",
             _ => "#EEF2F5"
         });
         res["SurfaceAltDark"] = Color.FromArgb(styleIndex switch
         {
-            1 => "#2D2A25",
-            2 => "#1A2540",
-            3 => "#222226",
+            1 => "#222C3A",
+            2 => "#1A2538",
+            3 => "#262520",
             _ => "#232729"
         });
 
