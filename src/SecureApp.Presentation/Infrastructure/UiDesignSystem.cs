@@ -1,4 +1,4 @@
-using Microsoft.Maui.Controls;
+﻿using Microsoft.Maui.Controls;
 using Microsoft.Maui.Storage;
 using SecureApp.Domain.Enums;
 
@@ -77,7 +77,10 @@ public static class UiDesignSystem
 
     /// <summary>Effective dashboard layout (1 = Cockpit) — strictly 0 (Classic) for non-Admins.</summary>
     public static bool UseCockpitDashboard(Role effectiveRole)
-        => IsAdminEligible(effectiveRole) && GetSavedDashboardLayout() == 1;
+        // Medical Teal is a complete dashboard direction, not just a palette. Selecting preset D
+        // activates its matching Admin dashboard automatically; other Admin presets keep the
+        // explicit layout picker behavior. Lower-role previews always remain on Classic.
+        => IsAdminEligible(effectiveRole) && (GetSavedDashboardLayout() == 1 || GetSavedStylePreset() == 4);
 
     /// <summary>Effective settings PC sidebar layout (1 = Sidebar) — strictly false for non-Admins.</summary>
     public static bool UseDesktopSettingsSidebar(Role effectiveRole)
@@ -197,6 +200,19 @@ public static class UiDesignSystem
         };
 
         res["ThemePageBg"] = pageBg;
+        // Medical Teal uses a soft mint/teal wash behind the dashboard instead of a flat plane.
+        // Other presets retain their existing solid page surface.
+        res["ThemePageBackground"] = styleIndex == 4
+            ? new LinearGradientBrush(
+                new GradientStopCollection
+                {
+                    new GradientStop(Color.FromArgb(isDark ? "#052B2F" : "#C7F0E7"), 0f),
+                    new GradientStop(pageBg, 0.58f),
+                    new GradientStop(Color.FromArgb(isDark ? "#0B4144" : "#D7F3ED"), 1f)
+                },
+                new Point(0, 0),
+                new Point(1, 1))
+            : new SolidColorBrush(pageBg);
         res["ThemeCardBg"] = cardBg;
         res["ThemeCardStrokeBrush"] = new SolidColorBrush(cardStroke);
         res["ThemeSurfaceAlt"] = surfaceAlt;

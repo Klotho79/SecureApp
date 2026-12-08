@@ -10,10 +10,16 @@
     Shell.NavBarIsVisible="False">
 
     <Grid>
+        <Border Background="{DynamicResource ThemePageBackground}" StrokeThickness="0" InputTransparent="True" />
     <ScrollView>
-        <VerticalStackLayout Padding="16" Spacing="12">
+        <VerticalStackLayout Padding="16" Spacing="12" HorizontalOptions="Fill">
+            <VerticalStackLayout.Triggers>
+                <DataTrigger TargetType="VerticalStackLayout" Binding="{Binding UseAdminCockpitLayout}" Value="True">
+                    <Setter Property="MaximumWidthRequest" Value="760" />
+                </DataTrigger>
+            </VerticalStackLayout.Triggers>
 
-            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" IsVisible="{Binding UseClassicDashboardLayout}">
                 <Label Grid.Column="0" Text="Nástěnka" Style="{StaticResource PageTitle}" />
                 <Button Grid.Column="1" Text="🔍" Style="{StaticResource SecondaryButton}" WidthRequest="44" Padding="0" Clicked="OnSearchClicked" />
                 <Button Grid.Column="2" Text="⚙" Style="{StaticResource SecondaryButton}" WidthRequest="44" Padding="0" Clicked="OnSettingsClicked" />
@@ -177,6 +183,14 @@
 
             <!-- Medical Teal Admin dashboard: quick actions, live room status, then work shortcuts. -->
             <VerticalStackLayout Spacing="12" IsVisible="{Binding UseAdminCockpitLayout}">
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" Margin="0,2,0,0">
+                    <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
+                        <Label Text="Nástěnka" FontSize="20" FontAttributes="Bold" />
+                        <Label Text="Váš pracovní přehled" FontSize="11" TextColor="{DynamicResource ThemeAccentStrong}" />
+                    </VerticalStackLayout>
+                    <Button Grid.Column="1" Text="🔍" Style="{StaticResource SecondaryButton}" WidthRequest="44" Padding="0" Clicked="OnSearchClicked" SemanticProperties.Hint="Hledat" />
+                    <Button Grid.Column="2" Text="⚙" Style="{StaticResource SecondaryButton}" WidthRequest="44" Padding="0" Clicked="OnSettingsClicked" SemanticProperties.Hint="Nastavení" />
+                </Grid>
                 <!-- Four equal action tiles with distinct semantic accents and live notice count. -->
                 <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="7">
                     <Border Grid.Column="0" Style="{StaticResource CardBorder}" Margin="0" Padding="5,9" BackgroundColor="{DynamicResource ThemeAccentSoft}">
