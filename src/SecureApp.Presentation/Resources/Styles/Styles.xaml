@@ -202,7 +202,7 @@
          Deliberately background-only here; callers set BackgroundColor+TextColor per meaning
          (neutral tag vs. accent-tinted category vs. success-tinted "Connected"). -->
     <Style x:Key="Chip" TargetType="Border">
-        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource SurfaceAlt}, Dark={StaticResource SurfaceAltDark}}" />
+        <Setter Property="BackgroundColor" Value="{DynamicResource ThemeSurfaceAlt}" />
         <Setter Property="Stroke" Value="Transparent" />
         <Setter Property="StrokeShape" Value="RoundRectangle 999" />
         <Setter Property="Padding" Value="14,8" />

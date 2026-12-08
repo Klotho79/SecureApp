@@ -42,4 +42,22 @@
 - Accepted: preset D activates Cockpit, own Cockpit header, gradient page brush (other presets draw the same solid colour as before, so non-Admins see no change).
 - Changed: removed the `HorizontalOptions=Center` setter (width would follow content on phones); `MaximumWidthRequest=760` alone centres on wide windows. Measured via UI Automation at 1440 and 520 px.
 - Note: with preset D selected, the "Klasický seznam" layout choice has no effect.
-- Windows Debug build 0 errors, app starts. Not committed, not released; phones still run 0.1.63 without these changes.
+- Windows Debug build 0 errors, app starts.
+- Released as 0.1.64 (170) on the user's request, commit `e0c764a` on `main`, pushed to `pi` and `github`; downloads verified by SHA-256. Phone appearance not yet verified.
+
+## Design presets A and B update (2026-12-08)
+- Added distinct Admin dashboard activation for preset A (Healthcare Blue) and preset B (iOS-style Clean), alongside the existing Medical Teal preset D.
+- Presets A, B and D use the Admin Cockpit dashboard layout; existing preset C remains the Soft Medical Bento layout. Non-admin users stay on the classic layout, and existing preset choices remain available.
+- Added separate light/dark page background gradients and tuned alternate surfaces for A/B so they have distinct visual treatments beyond accent-color changes.
+- Verified with `dotnet build src/SecureApp.Presentation/SecureApp.Presentation.csproj -f net10.0-windows10.0.19041.0 -c Debug --no-restore`: success, 0 warnings, 0 errors.
+
+## Claude review of presets A/B (2026-12-08)
+
+- Accepted. Fixed in `Styles.xaml`: `Chip` background was a startup-frozen `StaticResource SurfaceAlt`, now `DynamicResource ThemeSurfaceAlt`, so filter chips follow the preset.
+- Windows runtime: switched through all five presets, no crash, selection saved; left on D.
+- Limits: A, B and D share one Cockpit layout and differ only in colours/gradient (not the reference's header, tile colours, room photo). With A, B or D the "Klasický seznam" choice has no effect.
+- Not committed, not released (released 0.1.64 does not include these).
+
+## User decision: default style stays original (2026-12-08)
+
+- "Výchozí (aktuální)" must always show the original dashboard and look. `UseCockpitDashboard` returns false for preset 0 regardless of the layout picker. Verified on Windows. **For Codex: do not change preset 0 or the Classic block; new design work goes into A–D only.**

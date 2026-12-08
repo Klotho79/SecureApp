@@ -20,8 +20,8 @@ public static class UiDesignSystem
     public static IReadOnlyList<string> StylePresetChoices { get; } =
     [
         "Výchozí (aktuální)",
-        "A · Clean Clinical",
-        "B · Night Shift Pro",
+        "A · Healthcare Blue",
+        "B · iOS-style Clean",
         "C · Soft Medical Bento",
         "D · Medical Teal"
     ];
@@ -75,12 +75,13 @@ public static class UiDesignSystem
         SetSettingsLayout(0);
     }
 
-    /// <summary>Effective dashboard layout (1 = Cockpit) — strictly 0 (Classic) for non-Admins.</summary>
+    /// <summary>Whether the Cockpit dashboard is shown — never for non-Admins or the default style.</summary>
     public static bool UseCockpitDashboard(Role effectiveRole)
-        // Medical Teal is a complete dashboard direction, not just a palette. Selecting preset D
-        // activates its matching Admin dashboard automatically; other Admin presets keep the
-        // explicit layout picker behavior. Lower-role previews always remain on Classic.
-        => IsAdminEligible(effectiveRole) && (GetSavedDashboardLayout() == 1 || GetSavedStylePreset() == 4);
+    {
+        // "Výchozí" is always the original dashboard; A, B and D bring their own; only C follows the layout picker.
+        var style = GetSavedStylePreset();
+        return IsAdminEligible(effectiveRole) && style != 0 && (style is 1 or 2 or 4 || GetSavedDashboardLayout() == 1);
+    }
 
     /// <summary>Effective settings PC sidebar layout (1 = Sidebar) — strictly false for non-Admins.</summary>
     public static bool UseDesktopSettingsSidebar(Role effectiveRole)
@@ -121,35 +122,35 @@ public static class UiDesignSystem
         // that one object's Parent) — depth here is stroke-color-only, no shared shape/shadow object.
         var (pageBg, cardBg, cardStroke, surfaceAlt, headingFont, btnRadius, primaryLight, primaryDark, accentSoftLight, accentSoftDark, accentStrongLight, accentStrongDark) = styleIndex switch
         {
-            // A · Clean Clinical — light blue-gray plane, crisp white cards, sky-blue accent.
+            // A · Healthcare Blue — saturated hospital blue surfaces, especially in dark mode.
             1 => (
-                pageBg: Color.FromArgb(isDark ? "#121823" : "#F2F5F9"),
-                cardBg: Color.FromArgb(isDark ? "#1B2430" : "#FFFFFF"),
-                cardStroke: Color.FromArgb(isDark ? "#2A3444" : "#E4EAF0"),
-                surfaceAlt: Color.FromArgb(isDark ? "#222C3A" : "#E8EEF4"),
+                pageBg: Color.FromArgb(isDark ? "#071F43" : "#E6F2FF"),
+                cardBg: Color.FromArgb(isDark ? "#0B3766" : "#F8FCFF"),
+                cardStroke: Color.FromArgb(isDark ? "#1B5B91" : "#C8DDF3"),
+                surfaceAlt: Color.FromArgb(isDark ? "#104878" : "#D9EBFC"),
                 headingFont: "PlexSans",
-                btnRadius: 14,
-                primaryLight: "#0284C7",
-                primaryDark: "#38BDF8",
-                accentSoftLight: "#E3F2FB",
-                accentSoftDark: "#16283A",
-                accentStrongLight: "#075985",
-                accentStrongDark: "#7DD3FC"
+                btnRadius: 16,
+                primaryLight: "#137CC3",
+                primaryDark: "#48C8FF",
+                accentSoftLight: "#DDEEFF",
+                accentSoftDark: "#12385F",
+                accentStrongLight: "#0C548C",
+                accentStrongDark: "#9BE2FF"
             ),
-            // B · Night Shift Pro — deep navy console in Dark, cool slate in Light, azure accent.
+            // B · iOS-style Clean — restrained blue-gray surfaces and crisp white cards.
             2 => (
-                pageBg: Color.FromArgb(isDark ? "#0B1120" : "#E7ECF4"),
-                cardBg: Color.FromArgb(isDark ? "#151F32" : "#FFFFFF"),
-                cardStroke: Color.FromArgb(isDark ? "#28354D" : "#D7DEE9"),
-                surfaceAlt: Color.FromArgb(isDark ? "#1A2538" : "#DEE5F0"),
+                pageBg: Color.FromArgb(isDark ? "#141C2E" : "#F1F5FC"),
+                cardBg: Color.FromArgb(isDark ? "#202B40" : "#FFFFFF"),
+                cardStroke: Color.FromArgb(isDark ? "#36445C" : "#E0E7F1"),
+                surfaceAlt: Color.FromArgb(isDark ? "#263249" : "#E8EEF8"),
                 headingFont: "PlexSans",
-                btnRadius: 10,
-                primaryLight: "#0369A1",
-                primaryDark: "#38BDF8",
-                accentSoftLight: "#E1F0FB",
-                accentSoftDark: "#16324A",
-                accentStrongLight: "#075985",
-                accentStrongDark: "#7DD3FC"
+                btnRadius: 18,
+                primaryLight: "#2563EB",
+                primaryDark: "#83AFFF",
+                accentSoftLight: "#E8F0FF",
+                accentSoftDark: "#1C2C4A",
+                accentStrongLight: "#1D4ED8",
+                accentStrongDark: "#A8C4FF"
             ),
             // C · Soft Medical Bento — warm ivory plane, white cards, sage-green accent.
             3 => (
@@ -200,19 +201,32 @@ public static class UiDesignSystem
         };
 
         res["ThemePageBg"] = pageBg;
-        // Medical Teal uses a soft mint/teal wash behind the dashboard instead of a flat plane.
-        // Other presets retain their existing solid page surface.
-        res["ThemePageBackground"] = styleIndex == 4
-            ? new LinearGradientBrush(
+        // The three reference directions each get a distinct light/dark page wash.
+        res["ThemePageBackground"] = styleIndex switch
+        {
+            1 => new LinearGradientBrush(
+                new GradientStopCollection
+                {
+                    new GradientStop(Color.FromArgb(isDark ? "#05264A" : "#CFE5FF"), 0f),
+                    new GradientStop(pageBg, 0.58f),
+                    new GradientStop(Color.FromArgb(isDark ? "#0B2E54" : "#DDEEFF"), 1f)
+                }, new Point(0, 0), new Point(1, 1)),
+            2 => new LinearGradientBrush(
+                new GradientStopCollection
+                {
+                    new GradientStop(Color.FromArgb(isDark ? "#10192A" : "#E9F0FA"), 0f),
+                    new GradientStop(pageBg, 0.58f),
+                    new GradientStop(Color.FromArgb(isDark ? "#121F33" : "#E6EDF8"), 1f)
+                }, new Point(0, 0), new Point(1, 1)),
+            4 => new LinearGradientBrush(
                 new GradientStopCollection
                 {
                     new GradientStop(Color.FromArgb(isDark ? "#052B2F" : "#C7F0E7"), 0f),
                     new GradientStop(pageBg, 0.58f),
                     new GradientStop(Color.FromArgb(isDark ? "#0B4144" : "#D7F3ED"), 1f)
-                },
-                new Point(0, 0),
-                new Point(1, 1))
-            : new SolidColorBrush(pageBg);
+                }, new Point(0, 0), new Point(1, 1)),
+            _ => new SolidColorBrush(pageBg)
+        };
         res["ThemeCardBg"] = cardBg;
         res["ThemeCardStrokeBrush"] = new SolidColorBrush(cardStroke);
         res["ThemeSurfaceAlt"] = surfaceAlt;
@@ -228,16 +242,16 @@ public static class UiDesignSystem
         res["AccentStrongDark"] = Color.FromArgb(accentStrongDark);
         res["SurfaceAlt"] = Color.FromArgb(styleIndex switch
         {
-            1 => "#E8EEF4",
-            2 => "#DEE5F0",
+            1 => "#D9EBFC",
+            2 => "#E8EEF8",
             3 => "#F1EEE7",
             4 => "#DFF3EE",
             _ => "#EEF2F5"
         });
         res["SurfaceAltDark"] = Color.FromArgb(styleIndex switch
         {
-            1 => "#222C3A",
-            2 => "#1A2538",
+            1 => "#104878",
+            2 => "#263249",
             3 => "#262520",
             4 => "#0E3D3D",
             _ => "#232729"

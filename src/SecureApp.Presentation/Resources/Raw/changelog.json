@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.1.65",
+    "code": 171,
+    "date": "8. 12. 2026",
+    "items": [
+      "Styly A · Healthcare Blue a B · iOS-style Clean (jen Admin) s novými barvami a Kokpitem; filtry na Nástěnce se přebarvují podle stylu.",
+      "Styl Výchozí vždy ukazuje původní Nástěnku. Styl se vybírá v Nastavení → Uživatel → Vzhled."
+    ]
+  },
+  {
     "version": "0.1.64",
     "code": 170,
     "date": "8. 12. 2026",
@@ -12,7 +21,7 @@
     "code": 169,
     "date": "8. 12. 2026",
     "items": [
-      "Nový vzhled D · Medical Teal a přepracovaný Kokpit Nástěnky (jen Admin): čtyři rychlé dlaždice s ikonami, karta Stav mého sálu a pracovní zkratky s barevnými pruhy. Zapíná se v Nastavení → Admin → Design & Layout."
+      "Nový vzhled D · Medical Teal a přepracovaný Kokpit Nástěnky (jen Admin): čtyři rychlé dlaždice s ikonami, karta Stav mého sálu a pracovní zkratky s barevnými pruhy. Zapíná se v Nastavení → Uživatel → Vzhled."
     ]
   },
   {
