@@ -22,7 +22,8 @@ public static class UiDesignSystem
         "Výchozí (aktuální)",
         "A · Clean Clinical",
         "B · Night Shift Pro",
-        "C · Soft Medical Bento"
+        "C · Soft Medical Bento",
+        "D · Medical Teal"
     ];
 
     public static IReadOnlyList<string> DensityPresetChoices { get; } =
@@ -162,6 +163,22 @@ public static class UiDesignSystem
                 accentStrongLight: "#1F5A51",
                 accentStrongDark: "#8FE0D1"
             ),
+            // D · Medical Teal — mint/emerald clinical palette, per plans/UI_DESIGN_PROPOSAL_REFERENCE_3.md
+            // (design/reference-3.png, third column). Admin-only preview preset (2026-12-08).
+            4 => (
+                pageBg: Color.FromArgb(isDark ? "#062F32" : "#E5F8F3"),
+                cardBg: Color.FromArgb(isDark ? "#0B4547" : "#F8FFFD"),
+                cardStroke: Color.FromArgb(isDark ? "#176566" : "#CDEDE5"),
+                surfaceAlt: Color.FromArgb(isDark ? "#0E3D3D" : "#DFF3EE"),
+                headingFont: "PlexSans",
+                btnRadius: 16,
+                primaryLight: "#009F8A",
+                primaryDark: "#19D3B0",
+                accentSoftLight: "#D9F5EF",
+                accentSoftDark: "#0F3D3C",
+                accentStrongLight: "#0B6B5E",
+                accentStrongDark: "#6FEFD9"
+            ),
             // 0 · Výchozí (současný vzhled 1:1 — žádný stín, radius 12, beze změny)
             _ => (
                 pageBg: Color.FromArgb(isDark ? "#1B1F22" : "#FFFFFF"),
@@ -198,6 +215,7 @@ public static class UiDesignSystem
             1 => "#E8EEF4",
             2 => "#DEE5F0",
             3 => "#F1EEE7",
+            4 => "#DFF3EE",
             _ => "#EEF2F5"
         });
         res["SurfaceAltDark"] = Color.FromArgb(styleIndex switch
@@ -205,6 +223,7 @@ public static class UiDesignSystem
             1 => "#222C3A",
             2 => "#1A2538",
             3 => "#262520",
+            4 => "#0E3D3D",
             _ => "#232729"
         });
 

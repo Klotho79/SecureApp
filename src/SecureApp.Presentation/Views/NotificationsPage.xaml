@@ -175,229 +175,82 @@
             </Border>
             </VerticalStackLayout>
 
-            <!-- Admin-only Kokpit layout (2026-12-04): compact unified "Můj dnešek" hero card + 2-column Bento grid. -->
-            <VerticalStackLayout Spacing="10" IsVisible="{Binding UseAdminCockpitLayout}">
+            <!-- Medical Teal Admin dashboard: quick actions, live room status, then work shortcuts. -->
+            <VerticalStackLayout Spacing="12" IsVisible="{Binding UseAdminCockpitLayout}">
+                <!-- Four equal action tiles with distinct semantic accents and live notice count. -->
+                <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="7">
+                    <Border Grid.Column="0" Style="{StaticResource CardBorder}" Margin="0" Padding="5,9" BackgroundColor="{DynamicResource ThemeAccentSoft}">
+                        <Border.GestureRecognizers><TapGestureRecognizer Tapped="OnWorkplaceClicked" /></Border.GestureRecognizers>
+                        <VerticalStackLayout Spacing="5" HorizontalOptions="Center">
+                            <Path  Data="M19,4H18V2H16V4H8V2H6V4H5C3.9,4 3,4.9 3,6V20C3,21.1 3.9,22 5,22H19C20.1,22 21,21.1 21,20V6C21,4.9 20.1,4 19,4ZM19,20H5V10H19V20ZM7,12H12V17H7Z" Fill="{DynamicResource ThemeAccentStrong}" Aspect="Uniform" WidthRequest="24" HeightRequest="24" HorizontalOptions="Center" VerticalOptions="Center" />
+                            <Label Text="Rozpis" FontSize="10.5" FontAttributes="Bold" HorizontalTextAlignment="Center" />
+                        </VerticalStackLayout>
+                    </Border>
+                    <Border Grid.Column="1" Style="{StaticResource CardBorder}" Margin="0" Padding="5,9" BackgroundColor="{AppThemeBinding Light={StaticResource DangerSoft}, Dark={StaticResource DangerSoftDark}}">
+                        <Border.GestureRecognizers><TapGestureRecognizer Tapped="OnAcuteStatesClicked" /></Border.GestureRecognizers>
+                        <VerticalStackLayout Spacing="5" HorizontalOptions="Center">
+                            <Path  Data="M9,3H15V9H21V15H15V21H9V15H3V9H9Z" Fill="{AppThemeBinding Light={StaticResource Danger}, Dark={StaticResource DangerDark}}" Aspect="Uniform" WidthRequest="24" HeightRequest="24" HorizontalOptions="Center" VerticalOptions="Center" />
+                            <Label Text="Akutní" FontSize="10.5" FontAttributes="Bold" HorizontalTextAlignment="Center" />
+                        </VerticalStackLayout>
+                    </Border>
+                    <Border Grid.Column="2" Style="{StaticResource CardBorder}" Margin="0" Padding="5,9" BackgroundColor="{AppThemeBinding Light={StaticResource WarnSoft}, Dark={StaticResource WarnSoftDark}}">
+                        <Border.GestureRecognizers><TapGestureRecognizer Tapped="OnContactsClicked" /></Border.GestureRecognizers>
+                        <VerticalStackLayout Spacing="5" HorizontalOptions="Center">
+                            <Path  Data="M16,11C17.66,11 19,9.66 19,8C19,6.34 17.66,5 16,5C14.34,5 13,6.34 13,8C13,9.66 14.34,11 16,11ZM8,11C9.66,11 11,9.66 11,8C11,6.34 9.66,5 8,5C6.34,5 5,6.34 5,8C5,9.66 6.34,11 8,11ZM8,13C5.67,13 1,14.17 1,16.5V19H15V16.5C15,14.17 10.33,13 8,13ZM16,13C15.71,13 15.38,13.02 15.03,13.05C16.19,13.89 17,15.02 17,16.5V19H23V16.5C23,14.17 18.33,13 16,13Z" Fill="{AppThemeBinding Light={StaticResource Warn}, Dark={StaticResource WarnDark}}" Aspect="Uniform" WidthRequest="26" HeightRequest="26" HorizontalOptions="Center" VerticalOptions="Center" />
+                            <Label Text="Kontakty" FontSize="10.5" FontAttributes="Bold" HorizontalTextAlignment="Center" />
+                        </VerticalStackLayout>
+                    </Border>
+                    <Border Grid.Column="3" Style="{StaticResource CardBorder}" Margin="0" Padding="5,9" BackgroundColor="{DynamicResource ThemeAccentSoft}">
+                        <Border.GestureRecognizers><TapGestureRecognizer Tapped="OnNoticesClicked" /></Border.GestureRecognizers>
+                        <VerticalStackLayout Spacing="5" HorizontalOptions="Center">
+                            <Grid WidthRequest="28" HeightRequest="26">
+                                <Path  Data="M12,22C13.1,22 14,21.1 14,20H10C10,21.1 10.9,22 12,22ZM18,16V11C18,7.93 16.36,5.36 13.5,4.68V4C13.5,3.17 12.83,2.5 12,2.5C11.17,2.5 10.5,3.17 10.5,4V4.68C7.63,5.36 6,7.92 6,11V16L4,18V19H20V18L18,16Z" Fill="{DynamicResource ThemeAccentStrong}" Aspect="Uniform" WidthRequest="24" HeightRequest="24" HorizontalOptions="Center" VerticalOptions="Center" />
+                                <Border BackgroundColor="{StaticResource Danger}" StrokeThickness="0" StrokeShape="RoundRectangle 99" Padding="3,0" HorizontalOptions="End" VerticalOptions="Start" IsVisible="{Binding HasUnreadNotices}"><Label Text="{Binding NoticeUnreadCount}" FontSize="8" TextColor="White" FontAttributes="Bold" /></Border>
+                            </Grid>
+                            <Label Text="Oznámení" FontSize="10" FontAttributes="Bold" HorizontalTextAlignment="Center" LineBreakMode="TailTruncation" />
+                        </VerticalStackLayout>
+                    </Border>
+                </Grid>
 
-                <Border Style="{StaticResource CardBorder}" Margin="0">
-                    <VerticalStackLayout Spacing="10">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                            <VerticalStackLayout Grid.Column="0" Spacing="2">
-                                <Label Text="Můj dnešek" Style="{StaticResource SectionHeader}" Margin="0" />
-                                <Label Text="{Binding TodaySummaryText}" FontSize="11" LineBreakMode="TailTruncation"
-                                       TextColor="{DynamicResource ThemeAccentStrong}" />
+                <!-- Live status is interactive and keeps its existing row commands, status badge and notes. -->
+                <Border Style="{StaticResource CardBorder}" Margin="0" Padding="12" IsVisible="{Binding CanSeeRoomStatus}">
+                    <VerticalStackLayout Spacing="9">
+                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                            <Border Grid.Column="0" WidthRequest="46" HeightRequest="46" StrokeThickness="0" StrokeShape="RoundRectangle 14" BackgroundColor="{DynamicResource ThemeAccentSoft}" VerticalOptions="Center">
+                                <Path  Data="M7,13C8.66,13 10,11.66 10,10C10,8.34 8.66,7 7,7C5.34,7 4,8.34 4,10C4,11.66 5.34,13 7,13ZM19,7H11V14H3V5H1V20H3V17H21V20H23V11C23,8.79 21.21,7 19,7Z" Fill="{DynamicResource ThemeAccentStrong}" Aspect="Uniform" WidthRequest="28" HeightRequest="28" HorizontalOptions="Center" VerticalOptions="Center" />
+                            </Border>
+                            <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
+                                <Label Text="Stav mého sálu" FontSize="14" FontAttributes="Bold" />
+                                <Label Text="{Binding TodaySummaryText}" FontSize="10.5" LineBreakMode="TailTruncation" TextColor="{DynamicResource ThemeAccentStrong}" />
                             </VerticalStackLayout>
-                            <Button Grid.Column="1" Text="Tabule sálů ›" Style="{StaticResource PillButton}" FontSize="10" Padding="10,0" MinimumHeightRequest="32" MinimumWidthRequest="0" VerticalOptions="Start" Clicked="OnRoomStatusClicked" />
+                            <Button Grid.Column="2" Text="›" Style="{StaticResource PillButton}" FontSize="18" Padding="8,0" MinimumHeightRequest="38" MinimumWidthRequest="0" Clicked="OnRoomStatusClicked" SemanticProperties.Hint="Otevřít tabuli sálů" />
                         </Grid>
-
-                        <VerticalStackLayout Spacing="8" IsVisible="{Binding CanSeeRoomStatus}" BindableLayout.ItemsSource="{Binding MyRoomStatusRows}">
+                        <VerticalStackLayout Spacing="6" BindableLayout.ItemsSource="{Binding MyRoomStatusRows}">
                             <BindableLayout.ItemTemplate>
                                 <DataTemplate x:DataType="vm:MyRoomStatusItem">
-                                    <Border StrokeThickness="0" StrokeShape="RoundRectangle 8" Padding="8,6" Margin="0"
-                                            BackgroundColor="{DynamicResource ThemeSurfaceAlt}">
-                                        <Border.GestureRecognizers>
-                                            <TapGestureRecognizer
-                                                Command="{Binding Source={RelativeSource AncestorType={x:Type vm:NotificationsViewModel}}, Path=ToggleRoomStatusPickerCommand}"
-                                                CommandParameter="{Binding .}" />
-                                        </Border.GestureRecognizers>
-                                        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="4" BackgroundColor="Transparent">
-                                            <Label Grid.Column="0" Text="{Binding WorkplaceName}" FontSize="12" FontAttributes="Bold" VerticalOptions="Center" IsVisible="{Binding HasAssignment}" />
-                                            <Border Grid.Column="1" Padding="10,4" StrokeThickness="0" StrokeShape="RoundRectangle 999" HorizontalOptions="End"
-                                                    BackgroundColor="{DynamicResource ThemeCardBg}"
-                                                    IsVisible="{Binding HasCurrentStatus}">
-                                                <HorizontalStackLayout Spacing="6">
-                                                    <BoxView WidthRequest="6" HeightRequest="6" CornerRadius="3" VerticalOptions="Center"
-                                                             Color="{AppThemeBinding Light={StaticResource Gray300}, Dark={StaticResource Gray400}}" />
-                                                    <Label Text="{Binding CurrentStatus}" FontSize="10.5" FontAttributes="Bold" VerticalOptions="Center"
-                                                           TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}" />
-                                                </HorizontalStackLayout>
-                                                <Border.Triggers>
-                                                    <DataTrigger TargetType="Border" Binding="{Binding CurrentCategory}" Value="Success">
-                                                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource SuccessSoft}, Dark={StaticResource SuccessSoftDark}}" />
-                                                    </DataTrigger>
-                                                    <DataTrigger TargetType="Border" Binding="{Binding CurrentCategory}" Value="Info">
-                                                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource InfoSoft}, Dark={StaticResource InfoSoftDark}}" />
-                                                    </DataTrigger>
-                                                    <DataTrigger TargetType="Border" Binding="{Binding CurrentCategory}" Value="Warn">
-                                                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource WarnSoft}, Dark={StaticResource WarnSoftDark}}" />
-                                                    </DataTrigger>
-                                                    <DataTrigger TargetType="Border" Binding="{Binding CurrentCategory}" Value="Danger">
-                                                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource DangerSoft}, Dark={StaticResource DangerSoftDark}}" />
-                                                    </DataTrigger>
-                                                </Border.Triggers>
-                                            </Border>
-                                            <Label Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding NoteText}" FontSize="10.5" LineBreakMode="WordWrap"
-                                                   TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}"
-                                                   IsVisible="{Binding HasNote}" />
-                                        </Grid>
-                                    </Border>
+                                    <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="3" Padding="0,4" BackgroundColor="Transparent">
+                                        <Grid.GestureRecognizers><TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type vm:NotificationsViewModel}}, Path=ToggleRoomStatusPickerCommand}" CommandParameter="{Binding .}" /></Grid.GestureRecognizers>
+                                        <Label Grid.Column="0" Text="{Binding WorkplaceName}" FontSize="11.5" FontAttributes="Bold" VerticalOptions="Center" IsVisible="{Binding HasAssignment}" />
+                                        <Border Grid.Column="1" Padding="9,4" StrokeThickness="0" StrokeShape="RoundRectangle 999" HorizontalOptions="End" BackgroundColor="{DynamicResource ThemeSurfaceAlt}" IsVisible="{Binding HasCurrentStatus}">
+                                            <HorizontalStackLayout Spacing="6"><BoxView WidthRequest="6" HeightRequest="6" CornerRadius="3" Color="{AppThemeBinding Light={StaticResource Success}, Dark={StaticResource SuccessDark}}" VerticalOptions="Center" /><Label Text="{Binding CurrentStatus}" FontSize="10" FontAttributes="Bold" VerticalOptions="Center" /></HorizontalStackLayout>
+                                        </Border>
+                                        <Label Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding NoteText}" FontSize="10" LineBreakMode="WordWrap" TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}" IsVisible="{Binding HasNote}" />
+                                    </Grid>
                                 </DataTemplate>
                             </BindableLayout.ItemTemplate>
                         </VerticalStackLayout>
                     </VerticalStackLayout>
                 </Border>
 
-                <!-- Row 1 (2026-12-05): big tiles, icon badge + title + subtitle stacked, matching the
-                     "ARIM II" reference mockups' top row. -->
-                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
-                    <Border Grid.Column="0" Style="{StaticResource CardBorder}" Margin="0" Padding="12,10">
-                        <Border.GestureRecognizers>
-                            <TapGestureRecognizer Tapped="OnWorkplaceClicked" />
-                        </Border.GestureRecognizers>
-                        <VerticalStackLayout Spacing="6">
-                            <Border Style="{StaticResource IconBadge}">
-                                <Grid WidthRequest="18" HeightRequest="18">
-                                    <Border StrokeThickness="1.6" StrokeShape="RoundRectangle 3" BackgroundColor="Transparent" Margin="0,3,0,0"
-                                            Stroke="{DynamicResource ThemeAccentStrong}" />
-                                    <BoxView HeightRequest="3" VerticalOptions="Start" Margin="2,3,2,0"
-                                             Color="{DynamicResource ThemeAccentStrong}" />
-                                </Grid>
-                            </Border>
-                            <Label Text="Rozpis" FontSize="13" FontAttributes="Bold" />
-                            <Label Text="Služby a sály" FontSize="10.5"
-                                   TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}" />
-                        </VerticalStackLayout>
+                <Label Text="Pracovní zkratky" FontSize="14" FontAttributes="Bold" Margin="2,2,0,0" />
+                <VerticalStackLayout Spacing="7">
+                    <Border Style="{StaticResource CardBorder}" Margin="0" Padding="11,10" IsVisible="{Binding CanSeeOpicentrumBoard}">
+                        <Border.GestureRecognizers><TapGestureRecognizer Tapped="OnOpicentrumBoardClicked" /></Border.GestureRecognizers>
+                        <Grid ColumnDefinitions="4,26,*,Auto" ColumnSpacing="10"><BoxView CornerRadius="2" Color="{DynamicResource ThemeAccent}" /><Image Grid.Column="1" Source="opicentrum_aro.jpg" HeightRequest="28" WidthRequest="25" Aspect="AspectFit" VerticalOptions="Center" /><Label Grid.Column="2" Text="Rozpis pracovišť (Opicentrum)" FontSize="12" FontAttributes="Bold" VerticalOptions="Center" /><Label Grid.Column="3" Text="›" FontSize="21" TextColor="{DynamicResource ThemeAccentStrong}" VerticalOptions="Center" /></Grid>
                     </Border>
-
-                    <Border Grid.Column="1" Style="{StaticResource CardBorder}" Margin="0" Padding="12,10"
-                            BackgroundColor="{AppThemeBinding Light={StaticResource DangerSoft}, Dark={StaticResource DangerSoftDark}}">
-                        <Border.GestureRecognizers>
-                            <TapGestureRecognizer Tapped="OnAcuteStatesClicked" />
-                        </Border.GestureRecognizers>
-                        <VerticalStackLayout Spacing="6">
-                            <Border Style="{StaticResource IconBadge}" BackgroundColor="{AppThemeBinding Light={StaticResource Danger}, Dark={StaticResource DangerDark}}">
-                                <Grid WidthRequest="18" HeightRequest="18">
-                                    <Polygon Points="9,1 17,17 1,17" Stroke="White" StrokeThickness="1.6" Fill="Transparent" />
-                                    <BoxView WidthRequest="1.6" HeightRequest="5" Color="White" HorizontalOptions="Center" VerticalOptions="Center" Margin="0,-2,0,0" />
-                                    <Ellipse WidthRequest="2" HeightRequest="2" Fill="White" HorizontalOptions="Center" VerticalOptions="End" Margin="0,0,0,2" />
-                                </Grid>
-                            </Border>
-                            <Label Text="Akutní stavy" FontSize="13" FontAttributes="Bold"
-                                   TextColor="{AppThemeBinding Light={StaticResource Danger}, Dark={StaticResource DangerDark}}" />
-                            <Label Text="Protokoly a postupy" FontSize="10.5" Opacity="0.8"
-                                   TextColor="{AppThemeBinding Light={StaticResource Danger}, Dark={StaticResource DangerDark}}" />
-                        </VerticalStackLayout>
-                    </Border>
-                </Grid>
-
-                <!-- Row 2: compact tiles, icon above centered title (+ subtitle where it conveys real info). -->
-                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
-                    <Border Grid.Column="0" Style="{StaticResource CardBorder}" Margin="0" Padding="8,10">
-                        <Border.Triggers>
-                            <DataTrigger TargetType="Border" Binding="{Binding HasUnreadNotices}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
-                            </DataTrigger>
-                        </Border.Triggers>
-                        <Border.GestureRecognizers>
-                            <TapGestureRecognizer Tapped="OnNoticesClicked" />
-                        </Border.GestureRecognizers>
-                        <VerticalStackLayout Spacing="4" HorizontalOptions="Center">
-                            <Border Style="{StaticResource IconBadge}" WidthRequest="32" HeightRequest="32" HorizontalOptions="Center">
-                                <Grid WidthRequest="16" HeightRequest="16">
-                                    <Polygon Points="2,6 9,3 9,13 2,10" Fill="{DynamicResource ThemeAccentStrong}" />
-                                    <BoxView WidthRequest="3" HeightRequest="6" HorizontalOptions="Start" VerticalOptions="Center" Margin="0,0,0,0"
-                                             Color="{DynamicResource ThemeAccentStrong}" />
-                                </Grid>
-                                <Border.Triggers>
-                                    <DataTrigger TargetType="Border" Binding="{Binding HasUnreadNotices}" Value="True">
-                                        <Setter Property="BackgroundColor" Value="White" />
-                                    </DataTrigger>
-                                </Border.Triggers>
-                            </Border>
-                            <Label Text="Oznámení" FontSize="11.5" FontAttributes="Bold" HorizontalTextAlignment="Center" LineBreakMode="TailTruncation">
-                                <Label.Triggers>
-                                    <DataTrigger TargetType="Label" Binding="{Binding HasUnreadNotices}" Value="True">
-                                        <Setter Property="TextColor" Value="{StaticResource White}" />
-                                    </DataTrigger>
-                                </Label.Triggers>
-                            </Label>
-                            <Label Text="{Binding NoticesSubtitleText}" FontSize="9.5" HorizontalTextAlignment="Center" LineBreakMode="TailTruncation"
-                                   TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}">
-                                <Label.Triggers>
-                                    <DataTrigger TargetType="Label" Binding="{Binding HasUnreadNotices}" Value="True">
-                                        <Setter Property="TextColor" Value="{StaticResource White}" />
-                                        <Setter Property="Opacity" Value="0.85" />
-                                    </DataTrigger>
-                                </Label.Triggers>
-                            </Label>
-                        </VerticalStackLayout>
-                    </Border>
-
-                    <Border Grid.Column="1" Style="{StaticResource CardBorder}" Margin="0" Padding="8,10">
-                        <Border.GestureRecognizers>
-                            <TapGestureRecognizer Tapped="OnContactsClicked" />
-                        </Border.GestureRecognizers>
-                        <VerticalStackLayout Spacing="4" HorizontalOptions="Center">
-                            <Border Style="{StaticResource IconBadge}" WidthRequest="32" HeightRequest="32" HorizontalOptions="Center">
-                                <Border StrokeThickness="0" StrokeShape="RoundRectangle 3" WidthRequest="7" HeightRequest="12" Rotation="45"
-                                        HorizontalOptions="Center" VerticalOptions="Center"
-                                        BackgroundColor="{DynamicResource ThemeAccentStrong}" />
-                            </Border>
-                            <Label Text="Kontakty" FontSize="11.5" FontAttributes="Bold" HorizontalTextAlignment="Center" LineBreakMode="TailTruncation" />
-                            <Label Text="Telefonní seznam" FontSize="9.5" HorizontalTextAlignment="Center" LineBreakMode="TailTruncation"
-                                   TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}" />
-                        </VerticalStackLayout>
-                    </Border>
-
-                    <Border Grid.Column="2" Style="{StaticResource CardBorder}" Margin="0" Padding="8,10">
-                        <Border.GestureRecognizers>
-                            <TapGestureRecognizer Tapped="OnAfternoonShiftsClicked" />
-                        </Border.GestureRecognizers>
-                        <VerticalStackLayout Spacing="4" HorizontalOptions="Center">
-                            <Border Style="{StaticResource IconBadge}" WidthRequest="32" HeightRequest="32" HorizontalOptions="Center">
-                                <Grid WidthRequest="16" HeightRequest="16">
-                                    <Ellipse Stroke="{DynamicResource ThemeAccentStrong}"
-                                             StrokeThickness="1.6" Fill="Transparent" WidthRequest="15" HeightRequest="15"
-                                             HorizontalOptions="Center" VerticalOptions="Center" />
-                                    <BoxView WidthRequest="1.6" HeightRequest="5" HorizontalOptions="Center" VerticalOptions="Center" Margin="0,-3,0,0"
-                                             Color="{DynamicResource ThemeAccentStrong}" />
-                                    <BoxView WidthRequest="4" HeightRequest="1.6" HorizontalOptions="Center" VerticalOptions="Center" Margin="2,0,0,0"
-                                             Color="{DynamicResource ThemeAccentStrong}" />
-                                </Grid>
-                            </Border>
-                            <Label Text="Odpolední" FontSize="11.5" FontAttributes="Bold" HorizontalTextAlignment="Center" LineBreakMode="TailTruncation" />
-                            <Label Text="Harmonogram" FontSize="9.5" HorizontalTextAlignment="Center" LineBreakMode="TailTruncation"
-                                   TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}" />
-                        </VerticalStackLayout>
-                    </Border>
-                </Grid>
-
-                <!-- Row 3: Robotická op. (compact) + Opicentrum (wide, keeps its own logo image). -->
-                <Grid ColumnDefinitions="*,2*" ColumnSpacing="8">
-                    <Border Grid.Column="0" Style="{StaticResource CardBorder}" Margin="0" Padding="8,10">
-                        <Border.GestureRecognizers>
-                            <TapGestureRecognizer Tapped="OnDutyCalendarClicked" />
-                        </Border.GestureRecognizers>
-                        <VerticalStackLayout Spacing="4" HorizontalOptions="Center">
-                            <Border Style="{StaticResource IconBadge}" WidthRequest="32" HeightRequest="32" HorizontalOptions="Center">
-                                <Grid WidthRequest="16" HeightRequest="16">
-                                    <Border StrokeThickness="1.6" StrokeShape="RoundRectangle 3" BackgroundColor="Transparent"
-                                            Stroke="{DynamicResource ThemeAccentStrong}" />
-                                    <Ellipse WidthRequest="5" HeightRequest="5" HorizontalOptions="Center" VerticalOptions="Center"
-                                             Fill="{DynamicResource ThemeAccentStrong}" />
-                                </Grid>
-                            </Border>
-                            <Label Text="Robotická op." FontSize="11" FontAttributes="Bold" HorizontalTextAlignment="Center" LineBreakMode="TailTruncation" MaxLines="2" />
-                            <Label Text="Harmonogram sálu" FontSize="9.5" HorizontalTextAlignment="Center" LineBreakMode="TailTruncation"
-                                   TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}" />
-                        </VerticalStackLayout>
-                    </Border>
-
-                    <Border Grid.Column="1" Style="{StaticResource CardBorder}" Margin="0" Padding="10,9" IsVisible="{Binding CanSeeOpicentrumBoard}">
-                        <Border.GestureRecognizers>
-                            <TapGestureRecognizer Tapped="OnOpicentrumBoardClicked" />
-                        </Border.GestureRecognizers>
-                        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                            <Image Grid.Column="0" Source="opicentrum_aro.jpg" HeightRequest="26" WidthRequest="22" Aspect="AspectFit" VerticalOptions="Center" />
-                            <VerticalStackLayout Grid.Column="1" Spacing="0" VerticalOptions="Center">
-                                <Label Text="Rozpis pracovišť" FontSize="12" FontAttributes="Bold" LineBreakMode="TailTruncation" />
-                                <Label Text="Opicentrum" FontSize="9.5" LineBreakMode="TailTruncation"
-                                       TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}" />
-                            </VerticalStackLayout>
-                            <Label Grid.Column="2" Text="›" FontSize="18" TextColor="Gray" VerticalOptions="Center" />
-                        </Grid>
-                    </Border>
-                </Grid>
-
+                    <Border Style="{StaticResource CardBorder}" Margin="0" Padding="11,10"><Border.GestureRecognizers><TapGestureRecognizer Tapped="OnDutyCalendarClicked" /></Border.GestureRecognizers><Grid ColumnDefinitions="4,26,*,Auto" ColumnSpacing="10"><BoxView CornerRadius="2" Color="#7C5CD6" /><Path Grid.Column="1" Data="M3,20H14V22H3ZM6,19V14H10V19ZM5.5,13L3.5,7L6,6.2L8,12.2ZM7,3.5L16,6L15.3,8.5L6.3,6ZM15,9H18V12H21V17H19V14H15V17H13V12H15Z" Fill="#7C5CD6" Aspect="Uniform" WidthRequest="22" HeightRequest="22" HorizontalOptions="Center" VerticalOptions="Center" /><Label Grid.Column="2" Text="Robotická operativa" FontSize="12" FontAttributes="Bold" VerticalOptions="Center" /><Label Grid.Column="3" Text="›" FontSize="21" TextColor="{DynamicResource ThemeAccentStrong}" VerticalOptions="Center" /></Grid></Border>
+                    <Border Style="{StaticResource CardBorder}" Margin="0" Padding="11,10"><Border.GestureRecognizers><TapGestureRecognizer Tapped="OnAfternoonShiftsClicked" /></Border.GestureRecognizers><Grid ColumnDefinitions="4,26,*,Auto" ColumnSpacing="10"><BoxView CornerRadius="2" Color="{AppThemeBinding Light={StaticResource Warn}, Dark={StaticResource WarnDark}}" /><Path Grid.Column="1" Data="M12,2C6.5,2 2,6.5 2,12C2,17.5 6.5,22 12,22C17.5,22 22,17.5 22,12C22,6.5 17.5,2 12,2ZM16.2,16.4L11,13.2V7H12.7V12.3L17.1,15Z" Fill="{AppThemeBinding Light={StaticResource Warn}, Dark={StaticResource WarnDark}}" Aspect="Uniform" WidthRequest="22" HeightRequest="22" HorizontalOptions="Center" VerticalOptions="Center" /><Label Grid.Column="2" Text="Odpolední směny" FontSize="12" FontAttributes="Bold" VerticalOptions="Center" /><Label Grid.Column="3" Text="›" FontSize="21" TextColor="{DynamicResource ThemeAccentStrong}" VerticalOptions="Center" /></Grid></Border>
+                </VerticalStackLayout>
             </VerticalStackLayout>
 
             <!-- Filter chips (spec §12) — horizontally scrollable pill row. -->

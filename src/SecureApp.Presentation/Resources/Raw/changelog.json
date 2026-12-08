@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.1.63",
+    "code": 169,
+    "date": "8. 12. 2026",
+    "items": [
+      "Nový vzhled D · Medical Teal a přepracovaný Kokpit Nástěnky (jen Admin): čtyři rychlé dlaždice s ikonami, karta Stav mého sálu a pracovní zkratky s barevnými pruhy. Zapíná se v Nastavení → Admin → Design & Layout."
+    ]
+  },
+  {
     "version": "0.1.62",
     "code": 168,
     "date": "5. 12. 2026",
