@@ -61,3 +61,67 @@
 ## User decision: default style stays original (2026-12-08)
 
 - "Výchozí (aktuální)" must always show the original dashboard and look. `UseCockpitDashboard` returns false for preset 0 regardless of the layout picker. Verified on Windows. **For Codex: do not change preset 0 or the Classic block; new design work goes into A–D only.**
+- Released as 0.1.65 (171), commit `052f1c1` on `main`, pushed to `pi` and `github`; downloads verified by SHA-256. Phone appearance not yet verified.
+
+
+## Implementation spec A/B prepared (2026-12-08)
+- Added plans/UI_DESIGN_PROPOSALS_HEALTHCARE_BLUE_IOS_CLEAN.md with implementation-ready, distinct A Healthcare Blue and B iOS Clean dashboard compositions, preserving existing bindings/actions and protecting Classic, C and D.
+- This session prepared design/spec only; source implementation and build remain pending Claude Code.
+- Git status could not be checked because the git executable is unavailable in this environment.
+
+## Claude review of the A/B spec (2026-12-08)
+- Spec is implementable and keeps preset 0, C, D and non-Admins safe. Nothing implemented, built or committed yet.
+- Open, needs user decision: A as 2×2 grid follows the SVG mockup, but `design/reference-3.png` shows four tiles in one row for A, B and D.
+- No data exists for the "ARO · Nemocnice" subtitle (spec calls it existing), for Systém/Rozpis counts, or for a room photo (`Resources/Images` has only `opicentrum_aro.jpg`). Fallbacks: current subtitle, `UnreadCount`/`TodayCount`, bed icon.
+- B room status must stay a `MyRoomStatusRows` list (more than one room possible; tapping a row opens the picker).
+- B header without settings is fine (Nastavení is a bottom tab); its bell duplicates the Oznámení tile. B segmented filters need a per-variant style on the shared chip row.
+- For Codex: git is at `C:\Program Files\Microsoft Visual Studio\2022\Community\Common7\IDE\CommonExtensions\Microsoft\TeamFoundation\Team Explorer\Git\cmd\git.exe`. Consider copying the SVG mockup into `design/`.
+
+## Fixed: visual preset did not actually reach most pages (2026-12-09)
+
+- User's own report: switching the Admin style preset (A/B/C/D) only visibly changed the Nástěnka/Kokpit dashboard; every other page (Chat, Kontakty, Knihovna, Logbook, Nastavení, Redakce, the bottom tab bar…) stayed in the original teal look.
+- **Root cause found**: `{AppThemeBinding Light={StaticResource X}, Dark={StaticResource Y}}` — a `StaticResource` nested inside `AppThemeBinding` resolves once at XAML-parse time and never re-evaluates, even though `UiDesignSystem.Apply()` overwrites `app.Resources["Primary"]`/`AccentSoft`/`AccentStrong`/`SurfaceAlt`/etc. at runtime. Only a handful of controls (the `Chip`, `Button`/`PillButton`/`IconBadge` styles, and the Admin Cockpit dashboard itself) had already been migrated to the live-updating `Theme*` `DynamicResource` tokens in earlier sessions (2026-12-05/08) — everywhere else still used the frozen pattern, which is why pages "each looked different" after a preset switch.
+- **Fix**: mechanically replaced all 90+ occurrences of the frozen `AppThemeBinding`+`StaticResource` pattern (for `Primary`/`PrimaryDark`, `AccentSoft`/`AccentSoftDark`, `AccentStrong`/`AccentStrongDark`, `SurfaceAlt`/`SurfaceAltDark`) across every View/Control XAML file, plus the shared `Styles.xaml` `Page`/`Button`/`Slider`/`Switch`/`ProgressBar` styles, with the already-live `ThemeAccent`/`ThemeAccentSoft`/`ThemeAccentStrong`/`ThemeSurfaceAlt` `DynamicResource` tokens. Also fixed the bottom tab bar and `NavigationPage`/`TabbedPage` bar text color, which used a separate frozen `{StaticResource Magenta}` (never touched by `Apply()` at all) instead of the live accent token — this was likely the most visible inconsistency since the tab bar is on screen everywhere.
+- One style file (`UiDesignSystem.cs` writing `app.Resources` + `Styles.xaml`'s implicit styles) now really does drive every window; no page has its own separate/duplicated color definitions left (verified: no remaining `StaticResource` references to `Primary`, `PrimaryDark`, `AccentSoft(Dark)`, `AccentStrong(Dark)`, `SurfaceAlt(Dark)`, or `Magenta` anywhere in the XAML).
+- **Verified**: Windows Debug build, 0 errors (only the 2 pre-existing SkiaSharp obsolete-overload warnings). **Visual check still pending** — this environment's screen capture is blocked (see `windows-ui-automation-technique` note), so the user needs to eyeball a preset switch across a few non-dashboard pages (e.g. Kontakty, Nastavení, the tab bar) themselves before this is released.
+- Not committed yet, not released. A/B Cockpit dashboard implementation (spec above) is still separately pending.
+
+## Fixed: app froze on every style switch (2026-12-09)
+
+- User's own report: appka zamrzá při změně stylu.
+- **Root cause**: `OnAdminStylePresetIndexChanged` (`SettingsViewModel.Community.cs`) called `App.ReloadShellToSettings()` after every single preset pick — this tears down `window.Page` and constructs a brand-new `AppShell()` (re-resolving every tab's DI graph) on every Picker change. It existed only as a workaround for the frozen-`StaticResource` bug fixed earlier this session ("StaticResource-bound tabs only pick up the new tokens via a full Shell rebuild" — see the entry above). Now that every color token is `DynamicResource`, the rebuild is both unnecessary and the actual freeze.
+- **Fix**: removed that call from the style-preset setter. `App.ReloadShellToSettings()` itself is kept (now doc'd as a manual-only fallback) since Settings' existing "↻ Obnovit rozhraní" button still calls it through `ReloadShellForUiDesignCommand` — untouched, still available if ever needed.
+- **Verified live** (Windows Debug, UI Automation, this session): launched the built exe, opened Nastavení → Vzhled, switched Vizuální styl to "A · Healthcare Blue" — `Select()` returned in 157 ms, and `Process.Responding` stayed `True` for the following 7.5s (polled every 500 ms). Switched tabs to Kontakty right after (127 ms, still responding) to confirm navigation wasn't secretly hung either. Reset the preset back to "Výchozí (aktuální)" and closed the test instance afterward.
+- Build: Windows Debug, 0 errors (same 2 pre-existing SkiaSharp warnings).
+- Not committed yet.
+
+## Found + fixed: the 2026-12-09 DynamicResource fix also broke "Barva aplikace"
+
+- `AccentPalette.cs` is a pre-existing, non-Admin, per-device custom accent colour picker (6 presets: Tyrkysová/Modrá/Zelená/Fialová/Vínová/Grafit, Settings → Vzhled aplikace). It only wrote `res["Primary"]`/`AccentStrong`/`Tertiary` (+Dark variants) — once every page moved onto `ThemeAccent`/`ThemeAccentStrong` instead of those raw keys (the fix above), this picker silently stopped doing anything.
+- Fixed: `AccentPalette.Apply` now also computes the current light/dark pick and writes `res["ThemeAccent"]`/`ThemeAccentStrong"` directly (same isDark pattern as `UiDesignSystem.Apply`). Since `UiDesignSystem.Apply()` already calls `AccentPalette.ApplySaved()` last, a saved custom colour still wins over whatever the active style/palette set — same order as before, now actually live instead of "takes effect after restart" (that old limitation is gone as a side effect).
+- `AccentSoft`/`ThemeAccentSoft` (tint backgrounds) were never, and still aren't, touched by this picker — pre-existing scope limit, not a new one.
+
+## New: per-style accent-colour palettes (2026-12-09, user's own ask)
+
+- User's own ask: style (layout: A/B/C/D) and colour should be independently switchable — "bude designový styl a palety barev". User explicitly chose **custom palette sets per style**, not just reusing the existing generic "Barva aplikace" picker across all 4 styles.
+- `UiDesignSystem.cs`: added `StylePalettes` — 3 named accent-colour variants per style (A/B/C/D), each keeping that style's original accent as entry 0 (so picking palette 0 reproduces the exact pre-existing look). The style switch no longer carries its own accent fields — surfaces (page/card/stroke/font/radius) stay keyed by style only; accent (Primary/AccentSoft/AccentStrong, light+dark) is now looked up from `(styleIndex, paletteIndex)`. Style 0 (Výchozí) still has no palette — single fixed teal accent, untouched.
+  - A · Healthcare Blue: Klinická modrá (default) / Námořní indigo / Nebeská tyrkys
+  - B · iOS-style Clean: iOS modrá (default) / Mátová / Levandulová
+  - C · Soft Medical Bento: Šalvějová (default) / Terakota / Pšeničná hořčice
+  - D · Medical Teal: Klasická teal (default) / Smaragdová / Hlubinná tyrkys
+- New preference `admin_ui_style_palette`; switching style resets it to 0 (a palette index that made sense for the old style may not for the new one). `SettingsViewModel.Community.cs`: new `AdminStylePaletteIndex`/`AdminStylePaletteChoices`/`HasAdminStylePalette`; `SettingsPage.xaml` adds a "Paleta barev" label+Picker right under "Vizuální styl", hidden (`HasAdminStylePalette`) for style 0.
+- I picked the actual hex values myself (not yet reviewed by ChatGPT per the usual spec/review split) — reasoned colour-design, no pixel-level visual check possible in this environment. **Needs an eyeball pass per style** before this ships.
+- **Verified live** (Windows Debug, UI Automation): switched style to A → "Paleta barev" picker appeared with its 3 correct names; selected "Námořní indigo" — applied in 99 ms, `Process.Responding` stayed `True` for 4s after, status text "Paleta barev použita." confirmed. Reset to "Výchozí" and closed the test instance.
+- Build: Windows Debug, 0 errors (same 2 pre-existing SkiaSharp warnings).
+- Not committed yet. A/B Cockpit dashboard composition (separate spec, `plans/UI_DESIGN_PROPOSALS_HEALTHCARE_BLUE_IOS_CLEAN.md`) is still not started.
+
+## New: Robotická operativa → Opicentrum "Roboti bonus" mirror (2026-12-10, user's own ask)
+
+- User's ask: confirmed days in the app's own "Robotická operativa" duty calendar (`DutyCalendarService`, calendar id "robot" — a SecureApp-only self-signup feature) should also show up on the real hospital schedule, and the auto-regenerated local xlsx (already existing, unrelated to this).
+- Reverse-engineered live from the user's own browser session (screenshots in chat, not a spec document): `odpoledky.php?akce=ukazodpoledky` — a phpRS page, table of Date × 3 columns (Sály a ARIM 13-19 h | Laloky a cévy | **Roboti bonus** = Robotická operativa). Two write actions per cell: `akce=obsaditodpoledku&idsluzby=N` (self-claims for whichever account is logged in — never used by this feature, would silently write the WRONG person) and `akce=priraditodpoledku&idsluzby=N&idslouzici=P` (assigns a specific person P — only available to an account with edit rights there, rendered as a candidate-picker table embedded directly in that cell's HTML, no separate AJAX call).
+- New: `IOpicentrumSyncService.AssignRoboticOperativaAsync(date, personName)` + `OpicentrumAfternoonAssignResult`/`OpicentrumAfternoonAssignStatus` (`Domain.ValueObjects`). Implementation in `OpicentrumSyncService.cs`: isolates the date's row (its `<b>dd.MM.yyyy</b>` label to the next one, not a document-wide `<tr>` regex), reads the 3rd cell's `idsluzby` + any embedded candidates, fuzzy-matches `personName` (`OpicentrumParsing.NamesMatch`), writes via `priraditodpoledku` only, verifies by re-reading. Add-only (**no release/cancel** — user's own scope call: "To zatím necháme, stačí jen přidávat"). Current month only; a date outside it returns `DateNotFound` rather than guessing an unconfirmed month/year URL parameter.
+- Wired into `DutyCalendarService.OnRelayChanged` (same hook the xlsx auto-refresh already uses): on every relay "duty-changed" push to an Admin/Modifier device, diffs the freshly-fetched robot calendar against this device's previous cached copy and mirrors any newly-confirmed day. Best-effort/silent by design (user's own words: "nemusíš vědět, jen se to buď propíše nebo ne") — failures only go to `AppLog.Warning`, never surfaced to the signing-up member.
+- **Real finding from live (read-only) verification**: this device's configured Opicentrum account has **no edit rights on odpoledky.php** — `AssignRoboticOperativaAsync` will return `NoEditAccess` for every call right now (candidate list came back empty for a real, free, far-future day). The write path itself is untested against a real success case (deliberately — a live write test has a real person's schedule as its side effect, and there is no release/undo path yet, so I did not attempt one). **For Codex/ChatGPT and the user**: either this device needs a different Opicentrum login with those rights configured, or confirm this account genuinely can't do it and the feature stays a documented no-op until it can.
+- Build: Windows Debug, 0 errors (same 2 pre-existing SkiaSharp warnings). Not committed yet.
+- Open gaps, all deliberate/documented, not oversights: no release/cancel of an already-written day; only the current calendar month is handled; the exact HTML shape of the embedded candidate-picker table was inferred from one screenshot and verified only as "empty for this account" — never actually seen populated, so its parsing (`akce=priraditodpoledku&idsluzby=\d+&idslouzici=(\d+)"[^>]*>([^<]*)<` in `FindRoboticOperativaCell`) should be treated as unverified until tested against an account that does have edit rights there.
+

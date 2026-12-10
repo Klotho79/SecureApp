@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8" ?>
+﻿<?xml version="1.0" encoding="UTF-8" ?>
 <ContentPage
     x:Class="SecureApp.Presentation.Views.NoticeStructurePage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
@@ -16,7 +16,7 @@
                 <Label Text="Záložky jsou nahoře, uvnitř nich složky (až do tří úrovní). Smazáním se nic neztratí — obsah se přesune o úroveň výš." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
 
                 <Label Text="{Binding StatusText}" IsVisible="{Binding HasStatus}" FontSize="10.5" LineBreakMode="WordWrap"
-                       TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                       TextColor="{DynamicResource ThemeAccentStrong}" />
 
                 <controls:DelayedActivityIndicator IsBusy="{Binding IsLoading}" HorizontalOptions="Center" />
 

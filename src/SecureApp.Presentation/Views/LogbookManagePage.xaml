@@ -65,8 +65,8 @@
                         <CollectionView.ItemTemplate>
                             <DataTemplate x:DataType="vm:LogbookManageProcedureTypeItem">
                                 <Grid Padding="0,4" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-                                    <Border Grid.Column="0" Padding="6,2" StrokeShape="RoundRectangle 6" Stroke="Transparent" BackgroundColor="{AppThemeBinding Light={StaticResource AccentSoft}, Dark={StaticResource AccentSoftDark}}" VerticalOptions="Center">
-                                        <Label Text="{Binding Abbreviation}" FontSize="9.5" FontAttributes="Bold" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                                    <Border Grid.Column="0" Padding="6,2" StrokeShape="RoundRectangle 6" Stroke="Transparent" BackgroundColor="{DynamicResource ThemeAccentSoft}" VerticalOptions="Center">
+                                        <Label Text="{Binding Abbreviation}" FontSize="9.5" FontAttributes="Bold" TextColor="{DynamicResource ThemeAccentStrong}" />
                                     </Border>
                                     <VerticalStackLayout Grid.Column="1" VerticalOptions="Center">
                                         <Label Text="{Binding Name}" FontSize="11" />

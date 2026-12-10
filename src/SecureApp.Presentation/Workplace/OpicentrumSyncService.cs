@@ -934,6 +934,105 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
             return new OpicentrumDutySnapshot(month.Year, month.Month, DateTimeOffset.UtcNow, entries);
         }, ct);
 
+    /// <inheritdoc cref="IOpicentrumSyncService.AssignRoboticOperativaAsync"/>
+    /// <remarks>
+    /// odpoledky.php's table has one row per day (a <c>&lt;b&gt;dd.MM.yyyy&lt;/b&gt;</c> label) and three
+    /// cells after it — Sály a ARIM 13-19 h, Laloky a cévy, Roboti bonus, in that fixed order (reverse-
+    /// engineered live 2026-12-10 from the user's own browser session — see this interface method's own
+    /// remarks). The row is isolated as the HTML between this date's label and the next one (cheaper and
+    /// safer than a document-wide greedy &lt;tr&gt; regex over a page with unrelated nested layout
+    /// tables), then its 3rd cell is scanned for a candidate-picker entry whose visible name matches
+    /// <paramref name="personName"/> (<see cref="OpicentrumParsing.NamesMatch"/> — same fuzzy match used
+    /// for every other Opicentrum name comparison in this class).
+    ///
+    /// Only the current month is requested — <c>akce=ukazodpoledky</c> with no month/year parameters.
+    /// Whether (and how) the page accepts an explicit month was never confirmed in the browser session
+    /// this was reverse-engineered from, so a <paramref name="date"/> outside the current month returns
+    /// <see cref="OpicentrumAfternoonAssignStatus.DateNotFound"/> rather than guessing a URL shape that
+    /// might silently mis-save under today's month instead of failing loudly.
+    /// </remarks>
+    public async Task<OpicentrumAfternoonAssignResult> AssignRoboticOperativaAsync(DateOnly date, string personName, CancellationToken ct = default)
+    {
+        var usernameBytes = await _vault.RetrieveSecretAsync(OpicentrumVaultKeys.Username, ct);
+        var passwordBytes = await _vault.RetrieveSecretAsync(OpicentrumVaultKeys.Password, ct);
+        if (usernameBytes is null || passwordBytes is null)
+            return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.LoginFailed, "Nejprve uložte přihlašovací údaje do Opicentra.");
+
+        using var http = CreateSessionClient(BaseUrl);
+
+        await LoginGate.WaitAsync(ct);
+        try
+        {
+            if (await LoginAsync(http, Encoding.UTF8.GetString(usernameBytes), Encoding.UTF8.GetString(passwordBytes), ct) is null)
+                return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.LoginFailed, "Přihlášení do Opicentra se nezdařilo.");
+
+            var html = await http.GetStringAsync("odpoledky.php?akce=ukazodpoledky", ct);
+            var cell = FindRoboticOperativaCell(html, date);
+            if (cell is null)
+                return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.DateNotFound, $"{date:dd.MM.yyyy} nebyl na odpoledky.php nalezen (jiný měsíc?).");
+
+            var candidate = cell.Value.Candidates.FirstOrDefault(c => OpicentrumParsing.NamesMatch(c.Name, personName));
+            if (candidate.Name is null)
+                return cell.Value.Candidates.Count == 0
+                    ? new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.NoEditAccess, "Tento Opicentrum účet nemá na odpoledky.php práva přiřazovat konkrétní osobu.")
+                    : new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.PersonNotFound, $"„{personName}“ nebyl mezi kandidáty na odpoledky.php nalezen.");
+
+            using var response = await http.GetAsync($"odpoledky.php?akce=priraditodpoledku&idsluzby={cell.Value.IdSluzby}&idslouzici={candidate.IdSlouzici}", ct);
+            response.EnsureSuccessStatusCode();
+
+            // Confirm by re-fetching, same discipline as MoveRosterPersonAsync/PushNoteAsync — a 200 proves nothing on its own.
+            var confirmHtml = await http.GetStringAsync("odpoledky.php?akce=ukazodpoledky", ct);
+            var confirmCell = FindRoboticOperativaCell(confirmHtml, date);
+            return confirmCell is { State: var state } && OpicentrumParsing.NamesMatch(state, personName)
+                ? new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.Success, null)
+                : new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.NotConfirmed, "Požadavek byl odeslán, ale změna se na webu neprojevila — zkontrolujte to prosím ručně.");
+        }
+        catch (Exception ex)
+        {
+            return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.Failed, ex.Message);
+        }
+        finally
+        {
+            LoginGate.Release();
+        }
+    }
+
+    private readonly record struct OdpoledkyCandidate(string Name, int IdSlouzici);
+
+    private readonly record struct OdpoledkyCell(int IdSluzby, string State, IReadOnlyList<OdpoledkyCandidate> Candidates);
+
+    private static OdpoledkyCell? FindRoboticOperativaCell(string html, DateOnly date)
+    {
+        var label = date.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
+        var dateIdx = html.IndexOf($"<b>{label}</b>", StringComparison.Ordinal);
+        if (dateIdx < 0) return null;
+
+        var nextDateMatch = Regex.Match(html[(dateIdx + 1)..], @"<b>\d{2}\.\d{2}\.\d{4}</b>", RegexOptions.None, TimeSpan.FromSeconds(5));
+        var rowEnd = nextDateMatch.Success ? dateIdx + 1 + nextDateMatch.Index : html.Length;
+        var rowHtml = html[dateIdx..rowEnd];
+
+        var cells = Regex.Matches(rowHtml, "<td[^>]*>(.*?)</td>", RegexOptions.Singleline, TimeSpan.FromSeconds(5))
+            .Select(m => m.Groups[1].Value).ToList();
+        if (cells.Count < 3) return null;
+        var roboti = cells[2]; // Sály a ARIM, Laloky a cévy, Roboti bonus — in that fixed column order.
+
+        var idMatch = Regex.Match(roboti, "akce=obsaditodpoledku&idsluzby=(\\d+)", RegexOptions.None, TimeSpan.FromSeconds(5));
+        if (!idMatch.Success) return null;
+        var idSluzby = int.Parse(idMatch.Groups[1].Value, CultureInfo.InvariantCulture);
+
+        var state = WebUtility.HtmlDecode(StripTags(roboti)).Trim();
+
+        var candidates = new List<OdpoledkyCandidate>();
+        foreach (Match m in Regex.Matches(roboti, "akce=priraditodpoledku&idsluzby=\\d+&idslouzici=(\\d+)\"[^>]*>([^<]*)<", RegexOptions.None, TimeSpan.FromSeconds(5)))
+        {
+            var name = WebUtility.HtmlDecode(m.Groups[2].Value).Trim();
+            if (name.Length > 0 && name.Any(char.IsLetter))
+                candidates.Add(new OdpoledkyCandidate(name, int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)));
+        }
+
+        return new OdpoledkyCell(idSluzby, state, candidates);
+    }
+
     private static async Task MergeSpravavolnaAsync(HttpClient http, DateOnly rangeStart, DateOnly rangeEnd, int myId, Dictionary<DateOnly, (AssignmentType Type, string? WorkplaceName, string? OnCallWorkplaceName)> resolved, CancellationToken ct)
     {
         foreach (var (year, month) in DistinctMonthsInRange(rangeStart, rangeEnd))

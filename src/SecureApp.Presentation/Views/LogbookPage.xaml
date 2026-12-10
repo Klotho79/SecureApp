@@ -79,14 +79,14 @@
                         </CollectionView.ItemsLayout>
                         <CollectionView.ItemTemplate>
                             <DataTemplate x:DataType="vm:LogbookStatGroupItem">
-                                <Border Style="{StaticResource CardBorder}" Margin="0" Padding="10,8" BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceAlt}, Dark={StaticResource SurfaceAltDark}}">
+                                <Border Style="{StaticResource CardBorder}" Margin="0" Padding="10,8" BackgroundColor="{DynamicResource ThemeSurfaceAlt}">
                                     <VerticalStackLayout Spacing="6">
                                         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
                                             <Grid.GestureRecognizers>
                                                 <TapGestureRecognizer Command="{Binding ToggleExpandedCommand}" />
                                             </Grid.GestureRecognizers>
-                                            <Border Grid.Column="0" Padding="6,2" StrokeShape="RoundRectangle 6" Stroke="Transparent" BackgroundColor="{AppThemeBinding Light={StaticResource AccentSoft}, Dark={StaticResource AccentSoftDark}}" VerticalOptions="Center">
-                                                <Label Text="{Binding Abbreviation}" FontSize="10" FontAttributes="Bold" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                                            <Border Grid.Column="0" Padding="6,2" StrokeShape="RoundRectangle 6" Stroke="Transparent" BackgroundColor="{DynamicResource ThemeAccentSoft}" VerticalOptions="Center">
+                                                <Label Text="{Binding Abbreviation}" FontSize="10" FontAttributes="Bold" TextColor="{DynamicResource ThemeAccentStrong}" />
                                             </Border>
                                             <VerticalStackLayout Grid.Column="1" VerticalOptions="Center">
                                                 <Label Text="{Binding Name}" FontSize="11" LineBreakMode="TailTruncation" />

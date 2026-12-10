@@ -128,4 +128,33 @@ public interface IOpicentrumSyncService
     /// <see cref="InvalidOperationException"/> with a user-facing message when there are no credentials or the login fails.
     /// </summary>
     Task<IReadOnlyList<OpicentrumGridWeek>> FetchRosterGridsAsync(IReadOnlyList<DateOnly> weeks, bool nurses, CancellationToken ct = default);
+
+    /// <summary>
+    /// Mirrors a confirmed day from the app's own "Robotická operativa" duty calendar
+    /// (<c>DutyCalendarService</c>, calendar id "robot" — a SecureApp-only self-signup feature, not an
+    /// Opicentrum concept) onto the real hospital schedule: odpoledky.php's "Roboti bonus" column, the
+    /// same page/table as the other two afternoon-duty columns (2026-12-10, user's own ask — "potřebuju
+    /// aby se zmeny v rozpisu robotické operace projevili na opicentru").
+    ///
+    /// odpoledky.php has two write actions for a day cell, both reverse-engineered live from the user's
+    /// own browser session: <c>akce=obsaditodpoledku&amp;idsluzby=N</c> self-claims the cell for
+    /// whichever account is logged in (no name parameter — the site infers it from the session), and
+    /// <c>akce=priraditodpoledku&amp;idsluzby=N&amp;idslouzici=P</c> assigns a SPECIFIC person (P = their
+    /// Opicentrum person id), only available to an account with edit rights there, rendered as a small
+    /// candidate-picker table embedded directly in that day's cell HTML (confirmed: no separate AJAX
+    /// call — the markup is already present on the plain page load, just hidden until the pencil icon is
+    /// clicked). This method ONLY ever uses the second (named-assign) action — self-claiming here would
+    /// silently write the WRONG person (whichever identity owns this device's stored Opicentrum
+    /// credentials) into a real schedule cell, which is worse than doing nothing.
+    ///
+    /// Add-only (2026-12-10, user's own scope call: "To zatím necháme, stačí jen přidávat" — clearing an
+    /// already-occupied cell is a known, deliberately unbuilt follow-up). Best-effort by design — the
+    /// user explicitly accepted this ("nemusíš vědět, jen se to buď propíše nebo ne"): a genuine
+    /// permission/login/parsing miss returns <see cref="OpicentrumAfternoonAssignStatus.NoEditAccess"/>
+    /// or similar rather than throwing, and callers are expected to log it, never surface it as an error
+    /// to the signing-up member. Scoped to the month containing <paramref name="date"/> only — a future
+    /// month needs its own URL parameter this method does not yet send (a known, documented gap, not a
+    /// silent one: see this method's own implementation remarks).
+    /// </summary>
+    Task<OpicentrumAfternoonAssignResult> AssignRoboticOperativaAsync(DateOnly date, string personName, CancellationToken ct = default);
 }

@@ -2575,12 +2575,15 @@ public partial class App : Application
 		return $"{nameof(Views.ChatPage)}?chatSessionId={chatSessionId}";
 	}
 
-	/// <summary>Rebuilds the root Shell (used by the Admin-only style/layout preview card in Settings) so StaticResource-bound tabs pick up updated theme tokens.</summary>
+	/// <summary>Rebuilds the root Shell. Manual fallback behind Settings' "Obnovit rozhraní" button only —
+	/// no longer called automatically after a style/layout pick (2026-12-09): every color token is
+	/// DynamicResource now, so live pages re-render on their own, and this full rebuild was both
+	/// unnecessary and the cause of a multi-second freeze on every style switch.</summary>
 	public static void ReloadShellToSettings()
 	{
 		if (Current?.Windows.FirstOrDefault() is not { } window) return;
-		// 2026-12-05 crash fix: this is now called directly from a Picker's SelectedIndexChanged
-		// (via the ObservableProperty setter), so we're still inside that control's own native
+		// 2026-12-05 crash fix: this can be called directly from a Picker's SelectedIndexChanged
+		// (via the ObservableProperty setter), so we may still be inside that control's own native
 		// event callback here. Tearing down window.Page (destroying the whole visual tree,
 		// including that very Picker) synchronously on the same call stack crashed on both Android
 		// and Windows. Deferring everything to the next main-thread dispatch loop iteration lets

@@ -29,7 +29,7 @@ public enum DutyActionResult { Ok, Conflict, NotPaired, Forbidden, Failed }
 /// confirm and edit, and keeps a regenerated copy of the workbook on their devices. <see cref="Changed"/> is raised when the relay pushes
 /// "duty-changed" (see <see cref="OnRelayChanged"/>).
 /// </summary>
-public sealed class DutyCalendarService(ISecureVaultKeyStore vault, ITransportSettingsRepository transportSettingsRepository)
+public sealed class DutyCalendarService(ISecureVaultKeyStore vault, ITransportSettingsRepository transportSettingsRepository, IOpicentrumSyncService opicentrumSyncService)
     : RelayServiceBase(vault, transportSettingsRepository, TimeSpan.FromSeconds(30))
 {
     private const string RevisionPreference = "duty.workbook.revision";
@@ -181,7 +181,47 @@ public sealed class DutyCalendarService(ISecureVaultKeyStore vault, ITransportSe
     {
         Changed?.Invoke(this, EventArgs.Empty);
         if (Preferences.Default.Get(CanManagePreference, true))
+        {
             _ = RefreshWorkbookAsync();
+            // OnRelayChanged carries no calendar id (the push is a generic "something changed" — see
+            // RelayDatabase.Duty's own remarks), so this always re-checks the robot calendar specifically;
+            // it is a cheap no-op when nothing there actually changed (see the diff inside).
+            _ = MirrorRoboticOperativaToOpicentrumAsync();
+        }
+    }
+
+    /// <summary>
+    /// Mirrors every newly-confirmed robot-calendar day onto odpoledky.php's "Roboti bonus" column
+    /// (2026-12-10, user's own ask — see <see cref="IOpicentrumSyncService.AssignRoboticOperativaAsync"/>'s
+    /// own remarks for the write mechanism and its add-only scope). Diffs the freshly-fetched calendar
+    /// against this device's previous cached copy so only genuinely new/changed confirmations are pushed,
+    /// not the whole month every single time. Best-effort and silent by design — the user explicitly
+    /// accepted "it'll either get written or not" (no edit rights, no login, a parsing miss, or simply no
+    /// Opicentrum credentials on this device are all equally unsurfaced, logged only).
+    /// </summary>
+    private async Task MirrorRoboticOperativaToOpicentrumAsync()
+    {
+        try
+        {
+            var before = LoadCachedCalendar(Robot);
+            var beforeConfirmed = (before?.Slots ?? []).Where(s => s.State == "confirmed" && s.Person is not null)
+                .ToDictionary(s => s.Date, s => s.Person);
+
+            var after = await GetCalendarAsync(Robot);
+            if (after is null) return;
+
+            foreach (var slot in after.Slots.Where(s => s.State == "confirmed" && s.Person is not null))
+            {
+                if (beforeConfirmed.TryGetValue(slot.Date, out var oldPerson) && oldPerson == slot.Person) continue;
+                var result = await opicentrumSyncService.AssignRoboticOperativaAsync(slot.DateValue, slot.Person!);
+                if (result.Status != Domain.ValueObjects.OpicentrumAfternoonAssignStatus.Success)
+                    AppLog.Warning(nameof(DutyCalendarService), $"Opicentrum odpoledky mirror for {slot.Date}/{slot.Person}: {result.Status} {result.ErrorMessage}");
+            }
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warning(nameof(DutyCalendarService), "mirroring Robotická operativa to Opicentrum failed", ex);
+        }
     }
 
     private async Task<DutyActionResult> PostDateAsync(string path, object body, CancellationToken ct)

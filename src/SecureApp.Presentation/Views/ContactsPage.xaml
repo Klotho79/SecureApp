@@ -40,7 +40,7 @@
                         </CollectionView.ItemsLayout>
                         <CollectionView.ItemTemplate>
                             <DataTemplate x:DataType="vm:SharedContactItem">
-                                <Border Style="{StaticResource CardBorder}" Margin="0" Padding="10,8" BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceAlt}, Dark={StaticResource SurfaceAltDark}}">
+                                <Border Style="{StaticResource CardBorder}" Margin="0" Padding="10,8" BackgroundColor="{DynamicResource ThemeSurfaceAlt}">
                                     <Border.GestureRecognizers>
                                         <DragGestureRecognizer CanDrag="{Binding Source={RelativeSource AncestorType={x:Type vm:ContactsViewModel}}, Path=CanEditContacts}" DragStarting="OnContactDragStarting" />
                                         <DropGestureRecognizer AllowDrop="{Binding Source={RelativeSource AncestorType={x:Type vm:ContactsViewModel}}, Path=CanEditContacts}" Drop="OnContactDrop" />
@@ -109,7 +109,7 @@
                         </CollectionView.ItemsLayout>
                         <CollectionView.ItemTemplate>
                             <DataTemplate x:DataType="vm:SharedContactItem">
-                                <Border Style="{StaticResource CardBorder}" Margin="0" Padding="10,8" BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceAlt}, Dark={StaticResource SurfaceAltDark}}">
+                                <Border Style="{StaticResource CardBorder}" Margin="0" Padding="10,8" BackgroundColor="{DynamicResource ThemeSurfaceAlt}">
                                     <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
                                         <VerticalStackLayout Grid.Column="0" Spacing="2">
                                             <Label Text="{Binding DisplayName}" FontSize="11" FontAttributes="Bold" LineBreakMode="TailTruncation" />
@@ -140,7 +140,7 @@
                         </CollectionView.ItemsLayout>
                         <CollectionView.ItemTemplate>
                             <DataTemplate x:DataType="contacts:QuickContactEntry">
-                                <Border Style="{StaticResource CardBorder}" Margin="0" Padding="10,8" BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceAlt}, Dark={StaticResource SurfaceAltDark}}">
+                                <Border Style="{StaticResource CardBorder}" Margin="0" Padding="10,8" BackgroundColor="{DynamicResource ThemeSurfaceAlt}">
                                     <VerticalStackLayout Spacing="2">
                                         <Label Text="{Binding Situation}" FontSize="11" FontAttributes="Bold" />
                                         <!-- Klapky zvýrazněné stejně jako v telefonním seznamu (2026-09-10, user's own
@@ -183,7 +183,7 @@
                                         <Grid.GestureRecognizers>
                                             <TapGestureRecognizer Command="{Binding ToggleExpandedCommand}" />
                                         </Grid.GestureRecognizers>
-                                        <Label Grid.Column="0" Text="{Binding Name, StringFormat='{0} ▾'}" FontSize="11" FontAttributes="Bold" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}">
+                                        <Label Grid.Column="0" Text="{Binding Name, StringFormat='{0} ▾'}" FontSize="11" FontAttributes="Bold" TextColor="{DynamicResource ThemeAccentStrong}">
                                             <Label.Triggers>
                                                 <DataTrigger TargetType="Label" Binding="{Binding IsExpanded}" Value="False">
                                                     <Setter Property="Text" Value="{Binding Name, StringFormat='{0} ▸'}" />
@@ -198,7 +198,7 @@
                                             <DataTemplate x:DataType="contacts:PhoneDirectoryEntry">
                                                 <Grid Padding="4,5,0,5" ColumnDefinitions="*,Auto">
                                                     <Label Grid.Column="0" Text="{Binding Name}" FontSize="11" VerticalOptions="Center" LineBreakMode="TailTruncation" />
-                                                    <Label Grid.Column="1" Text="{Binding NumberLabel}" FontSize="11.5" FontAttributes="Bold" VerticalOptions="Center" TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}">
+                                                    <Label Grid.Column="1" Text="{Binding NumberLabel}" FontSize="11.5" FontAttributes="Bold" VerticalOptions="Center" TextColor="{DynamicResource ThemeAccent}">
                                                         <!-- Tap dials a complete number; a bare extension is a no-op (CallCommand ignores it). -->
                                                         <Label.GestureRecognizers>
                                                             <TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type vm:ContactsViewModel}}, Path=CallCommand}" CommandParameter="{Binding Number}" />

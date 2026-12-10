@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8" ?>
+﻿<?xml version="1.0" encoding="UTF-8" ?>
 <ContentPage
     x:Class="SecureApp.Presentation.Views.NoticeBoardPage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
@@ -26,7 +26,7 @@
                     <Button Text="Vše" Style="{StaticResource SubTabButton}" Command="{Binding SetFilterCommand}" CommandParameter="0">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsFilterAll}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                                 <Setter Property="TextColor" Value="{StaticResource White}" />
                             </DataTrigger>
                         </Button.Triggers>
@@ -34,7 +34,7 @@
                     <Button Text="★ Moje" Style="{StaticResource SubTabButton}" Command="{Binding SetFilterCommand}" CommandParameter="1">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsFilterMine}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                                 <Setter Property="TextColor" Value="{StaticResource White}" />
                             </DataTrigger>
                         </Button.Triggers>
@@ -42,7 +42,7 @@
                     <Button Text="❗ Důležité" Style="{StaticResource SubTabButton}" Command="{Binding SetFilterCommand}" CommandParameter="2">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsFilterImportant}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                                 <Setter Property="TextColor" Value="{StaticResource White}" />
                             </DataTrigger>
                         </Button.Triggers>
@@ -60,7 +60,7 @@
                                     CommandParameter="{Binding Id}">
                                 <Button.Triggers>
                                     <DataTrigger TargetType="Button" Binding="{Binding IsSelected}" Value="True">
-                                        <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                        <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                                         <Setter Property="TextColor" Value="{StaticResource White}" />
                                     </DataTrigger>
                                 </Button.Triggers>

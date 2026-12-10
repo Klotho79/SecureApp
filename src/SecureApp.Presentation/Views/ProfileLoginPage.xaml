@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8" ?>
+﻿<?xml version="1.0" encoding="UTF-8" ?>
 <ContentPage
     x:Class="SecureApp.Presentation.Views.ProfileLoginPage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
@@ -50,7 +50,7 @@
             <VerticalStackLayout Spacing="10" IsVisible="{Binding IsCreatingNewProfile}">
                 <Label Text="Registrace" FontAttributes="Bold" FontSize="11" />
                 <Entry Placeholder="Máte pozvánku? Vložte odkaz (Ctrl+V)" Text="{Binding InviteLinkText}" />
-                <Label Text="{Binding InviteInfoText}" IsVisible="{Binding HasInviteInfo}" FontSize="10.5" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                <Label Text="{Binding InviteInfoText}" IsVisible="{Binding HasInviteInfo}" FontSize="10.5" TextColor="{DynamicResource ThemeAccentStrong}" />
                 <Entry Placeholder="Jméno" Text="{Binding NewFirstNameText}" />
                 <Entry Placeholder="Příjmení" Text="{Binding NewLastNameText}" />
                 <Entry Placeholder="E-mail" Keyboard="Email" Text="{Binding NewEmailText}" />

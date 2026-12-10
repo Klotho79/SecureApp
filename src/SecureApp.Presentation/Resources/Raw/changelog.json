@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.1.66",
+    "code": 172,
+    "date": "10. 12. 2026",
+    "items": [
+      "Opraveno: Vizuální styl (jen Admin) teď skutečně přebarví celou appku — tlačítka, pole, záložky i stránky mimo Nástěnku, ne jen pár míst; a přestal při přepnutí na chvíli zamrzat.",
+      "Vlastní barva appky (Nastavení → Vzhled aplikace) znovu funguje a nové palety barev pro jednotlivé styly.",
+      "Robotická operativa: potvrzený den se teď appka zkouší zapsat i do Opicentra (sloupec Roboti bonus) — zatím jen přidávání, podle práv přihlášeného účtu na daném zařízení."
+    ]
+  },
+  {
     "version": "0.1.65",
     "code": 171,
     "date": "8. 12. 2026",

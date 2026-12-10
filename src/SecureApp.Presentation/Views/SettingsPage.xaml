@@ -19,7 +19,7 @@
                         Command="{Binding SelectSettingsTabCommand}" CommandParameter="0">
                     <Button.Triggers>
                         <DataTrigger TargetType="Button" Binding="{Binding IsUserSettingsTab}" Value="True">
-                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                            <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                             <Setter Property="TextColor" Value="{StaticResource White}" />
                         </DataTrigger>
                     </Button.Triggers>
@@ -28,7 +28,7 @@
                         Command="{Binding SelectSettingsTabCommand}" CommandParameter="1">
                     <Button.Triggers>
                         <DataTrigger TargetType="Button" Binding="{Binding IsSystemSettingsTab}" Value="True">
-                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                            <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                             <Setter Property="TextColor" Value="{StaticResource White}" />
                         </DataTrigger>
                     </Button.Triggers>
@@ -37,7 +37,7 @@
                         Command="{Binding SelectSettingsTabCommand}" CommandParameter="2">
                     <Button.Triggers>
                         <DataTrigger TargetType="Button" Binding="{Binding IsAdminSettingsTab}" Value="True">
-                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                            <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                             <Setter Property="TextColor" Value="{StaticResource White}" />
                         </DataTrigger>
                     </Button.Triggers>
@@ -62,7 +62,7 @@
                 <Button Grid.Column="0" Text="Uživatel" Style="{StaticResource MainTabButton}" Command="{Binding SelectSettingsTabCommand}" CommandParameter="0">
                     <Button.Triggers>
                         <DataTrigger TargetType="Button" Binding="{Binding IsUserSettingsTab}" Value="True">
-                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                            <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                             <Setter Property="TextColor" Value="{StaticResource White}" />
                         </DataTrigger>
                     </Button.Triggers>
@@ -70,7 +70,7 @@
                 <Button Grid.Column="1" Text="Zařízení" Style="{StaticResource MainTabButton}" Command="{Binding SelectSettingsTabCommand}" CommandParameter="1">
                     <Button.Triggers>
                         <DataTrigger TargetType="Button" Binding="{Binding IsSystemSettingsTab}" Value="True">
-                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                            <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                             <Setter Property="TextColor" Value="{StaticResource White}" />
                         </DataTrigger>
                     </Button.Triggers>
@@ -78,7 +78,7 @@
                 <Button Grid.Column="2" Text="Admin" IsVisible="{Binding IsAdmin}" Style="{StaticResource MainTabButton}" Command="{Binding SelectSettingsTabCommand}" CommandParameter="2">
                     <Button.Triggers>
                         <DataTrigger TargetType="Button" Binding="{Binding IsAdminSettingsTab}" Value="True">
-                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                            <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                             <Setter Property="TextColor" Value="{StaticResource White}" />
                         </DataTrigger>
                     </Button.Triggers>
@@ -93,7 +93,7 @@
                     <Button Text="Účet" Style="{StaticResource SubTabButton}" Command="{Binding SelectUserSubTabCommand}" CommandParameter="0">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsUserAccountSubTab}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                                 <Setter Property="TextColor" Value="{StaticResource White}" />
                             </DataTrigger>
                         </Button.Triggers>
@@ -101,7 +101,7 @@
                     <Button Text="Vzhled" Style="{StaticResource SubTabButton}" Command="{Binding SelectUserSubTabCommand}" CommandParameter="1">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsUserAppearanceSubTab}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                                 <Setter Property="TextColor" Value="{StaticResource White}" />
                             </DataTrigger>
                         </Button.Triggers>
@@ -109,7 +109,7 @@
                     <Button Text="Zobrazení" Style="{StaticResource SubTabButton}" Command="{Binding SelectUserSubTabCommand}" CommandParameter="2">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsUserVisibilitySubTab}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                                 <Setter Property="TextColor" Value="{StaticResource White}" />
                             </DataTrigger>
                         </Button.Triggers>
@@ -118,7 +118,7 @@
                     <Button Text="Opicentrum" Style="{StaticResource SubTabButton}" Command="{Binding SelectUserSubTabCommand}" CommandParameter="3">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsUserOpicentrumSubTab}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                                 <Setter Property="TextColor" Value="{StaticResource White}" />
                             </DataTrigger>
                         </Button.Triggers>
@@ -126,7 +126,7 @@
                     <Button Text="PICC" Style="{StaticResource SubTabButton}" IsVisible="{Binding IsPiccTeam}" Command="{Binding SelectUserSubTabCommand}" CommandParameter="4">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsUserPiccSubTab}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                                 <Setter Property="TextColor" Value="{StaticResource White}" />
                             </DataTrigger>
                         </Button.Triggers>
@@ -178,14 +178,14 @@
                         <!-- 2026-11-22, user's ask: the account password lives with the account (was in Zařízení → Připojení / Záloha účtu). -->
                         <Label Text="Heslo a záloha účtu" Style="{StaticResource SectionHeader}" Margin="0" />
                         <Label Text="Záloha se dělá sama — nic zálohovat nemusíte. Na novém zařízení nebo po ztrátě telefonu stačí zadat svůj e-mail a heslo účtu (Nástěnka → Mám účet z jiného zařízení) a appka vás obnoví jako stejnou osobu." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
-                        <Label Text="Záloha účtu je v pořádku." FontSize="9.5" IsVisible="{Binding HasAutomaticBackup}" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                        <Label Text="Záloha účtu je v pořádku." FontSize="9.5" IsVisible="{Binding HasAutomaticBackup}" TextColor="{DynamicResource ThemeAccentStrong}" />
 
                         <!-- Verze B: history of the encrypted chats (phones only). Sealed with a key from the account password; the relay cannot read it. -->
                         <VerticalStackLayout Spacing="6" IsVisible="{Binding IsChatHistoryBackupSupported}">
                             <Label Text="Historie šifrovaných chatů se zálohuje zašifrovaně na server a obnoví se na novém telefonu po přihlášení e-mailem a heslem účtu. Když heslo ztratíte, historie je nenávratně pryč — nikdo ji nedokáže obnovit." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
                             <Button Text="Zálohovat historii chatů teď" Command="{Binding BackupChatHistoryNowCommand}" IsEnabled="{Binding CanBackupChatHistory}" />
                             <controls:DelayedActivityIndicator IsBusy="{Binding IsBackingUpChatHistory}" HorizontalOptions="Center" />
-                            <Label Text="{Binding ChatHistoryStatusText}" IsVisible="{Binding HasChatHistoryStatus}" FontSize="9.5" LineBreakMode="WordWrap" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                            <Label Text="{Binding ChatHistoryStatusText}" IsVisible="{Binding HasChatHistoryStatus}" FontSize="9.5" LineBreakMode="WordWrap" TextColor="{DynamicResource ThemeAccentStrong}" />
                         </VerticalStackLayout>
 
                         <!-- Verze B: a further device of this account is let in without an admin only against this password, and only for backups made while signed in with the current app — setting the password again re-ties an older backup. -->
@@ -205,7 +205,7 @@
                                 <Entry Text="{Binding AccountPasswordText}" Placeholder="Nové heslo účtu (min. 8 znaků)" IsPassword="True" />
                                 <Entry Text="{Binding AccountPasswordConfirmText}" Placeholder="Nové heslo účtu znovu" IsPassword="True" />
                                 <Button Text="Uložit heslo účtu" Command="{Binding SaveAccountPasswordCommand}" />
-                                <Label Text="{Binding AccountPasswordStatusText}" IsVisible="{Binding HasAccountPasswordStatus}" FontSize="9.5" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" LineBreakMode="WordWrap" />
+                                <Label Text="{Binding AccountPasswordStatusText}" IsVisible="{Binding HasAccountPasswordStatus}" FontSize="9.5" TextColor="{DynamicResource ThemeAccentStrong}" LineBreakMode="WordWrap" />
                             </VerticalStackLayout>
                         </VerticalStackLayout>
 
@@ -215,7 +215,7 @@
                             <Entry Text="{Binding AccountPasswordText}" Placeholder="Heslo účtu (min. 8 znaků)" IsPassword="True" />
                             <Entry Text="{Binding AccountPasswordConfirmText}" Placeholder="Heslo účtu znovu" IsPassword="True" />
                             <Button Text="Uložit heslo účtu" Command="{Binding SaveAccountPasswordCommand}" />
-                            <Label Text="{Binding AccountPasswordStatusText}" IsVisible="{Binding HasAccountPasswordStatus}" FontSize="9.5" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" LineBreakMode="WordWrap" />
+                            <Label Text="{Binding AccountPasswordStatusText}" IsVisible="{Binding HasAccountPasswordStatus}" FontSize="9.5" TextColor="{DynamicResource ThemeAccentStrong}" LineBreakMode="WordWrap" />
                         </VerticalStackLayout>
                         <Label Text="Ruční záloha a obnova (pokročilé) ▸" FontAttributes="Bold" FontSize="10.5" Margin="0,6,0,0">
                             <Label.Triggers>
@@ -240,7 +240,7 @@
                         <Entry Text="{Binding IdentityBackupPassphraseConfirmText}" Placeholder="Heslo znovu" IsPassword="True" />
                         <Button Text="Zálohovat identitu" Command="{Binding BackupIdentityCommand}" IsEnabled="{Binding CanBackupIdentity}" />
                         <controls:DelayedActivityIndicator IsBusy="{Binding IsBackingUpIdentity}" HorizontalOptions="Center" />
-                        <Label Text="{Binding IdentityBackupStatusText}" IsVisible="{Binding HasIdentityBackupStatus}" FontSize="9.5" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" LineBreakMode="WordWrap" />
+                        <Label Text="{Binding IdentityBackupStatusText}" IsVisible="{Binding HasIdentityBackupStatus}" FontSize="9.5" TextColor="{DynamicResource ThemeAccentStrong}" LineBreakMode="WordWrap" />
                     </VerticalStackLayout>
                 </Border>
 
@@ -253,7 +253,7 @@
                         <Button Text="Obnovit z relay serveru" Command="{Binding RestoreIdentityFromRelayCommand}" IsEnabled="{Binding CanRestoreIdentity}" />
                         <Button Text="Obnovit ze souboru v telefonu" Style="{StaticResource SecondaryButton}" Command="{Binding RestoreIdentityFromFileCommand}" IsEnabled="{Binding CanRestoreIdentity}" />
                         <controls:DelayedActivityIndicator IsBusy="{Binding IsRestoringIdentity}" HorizontalOptions="Center" />
-                        <Label Text="{Binding RestoreStatusText}" IsVisible="{Binding HasRestoreStatus}" FontSize="9.5" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" LineBreakMode="WordWrap" />
+                        <Label Text="{Binding RestoreStatusText}" IsVisible="{Binding HasRestoreStatus}" FontSize="9.5" TextColor="{DynamicResource ThemeAccentStrong}" LineBreakMode="WordWrap" />
                     </VerticalStackLayout>
                 </Border>
                 </VerticalStackLayout>
@@ -361,6 +361,9 @@
                         <Label Text="Vizuální styl" FontAttributes="Bold" Margin="0,6,0,0" />
                         <Picker ItemsSource="{Binding AdminStylePresetChoices}" SelectedIndex="{Binding AdminStylePresetIndex}" />
 
+                        <Label Text="Paleta barev" FontAttributes="Bold" Margin="0,6,0,0" IsVisible="{Binding HasAdminStylePalette}" />
+                        <Picker ItemsSource="{Binding AdminStylePaletteChoices}" SelectedIndex="{Binding AdminStylePaletteIndex}" IsVisible="{Binding HasAdminStylePalette}" />
+
                         <Label Text="Hustota rozhraní" FontAttributes="Bold" Margin="0,6,0,0" />
                         <Picker ItemsSource="{Binding AdminDensityPresetChoices}" SelectedIndex="{Binding AdminDensityPresetIndex}" />
 
@@ -375,7 +378,7 @@
                             <Button Text="Výchozí" Style="{StaticResource SecondaryButton}" Command="{Binding ResetAdminUiDesignCommand}" />
                         </HorizontalStackLayout>
                         <Label Text="{Binding AdminUiDesignStatusText}" IsVisible="{Binding HasAdminUiDesignStatus}" FontSize="9.5" LineBreakMode="WordWrap"
-                               TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                               TextColor="{DynamicResource ThemeAccentStrong}" />
                     </VerticalStackLayout>
                 </Border>
                 </VerticalStackLayout>
@@ -430,7 +433,7 @@
                     <VerticalStackLayout Spacing="8">
                         <Label Text="Opicentrum (rozpis)" Style="{StaticResource SectionHeader}" Margin="0" />
                         <Label Text="Přihlašovací údaje k opicentrum.cz/ARO — appka se jimi sama přihlásí při každém otevření Rozpisu a stáhne aktuální směny. Heslo se ukládá jen v šifrovaném úložišti tohoto zařízení." FontSize="9.5" TextColor="Gray" />
-                        <Label Text="{Binding OpicentrumStatusText}" IsVisible="{Binding HasOpicentrumStatus}" FontSize="9.5" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" LineBreakMode="WordWrap" />
+                        <Label Text="{Binding OpicentrumStatusText}" IsVisible="{Binding HasOpicentrumStatus}" FontSize="9.5" TextColor="{DynamicResource ThemeAccentStrong}" LineBreakMode="WordWrap" />
 
                         <Label Text="✓ Přihlašovací údaje jsou nastavené." FontSize="9.5" TextColor="{AppThemeBinding Light={StaticResource Success}, Dark={StaticResource SuccessDark}}" IsVisible="{Binding HasOpicentrumCredentials}" />
 
@@ -458,7 +461,7 @@
                     <VerticalStackLayout Spacing="8">
                         <Label Text="Opicentrum – sestry (kontrola obsazení)" Style="{StaticResource SectionHeader}" Margin="0" />
                         <Label Text="Přístup jen pro čtení k rozpisu sester na opicentrum.cz/AROS. Appka podle něj hlídá, zda je pracoviště na 2 dny dopředu obsazené lékařem i sestrou, a upozorní, když ne. Údaje se ukládají jen v šifrovaném úložišti tohoto zařízení." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
-                        <Label Text="{Binding NurseStatusText}" IsVisible="{Binding HasNurseStatus}" FontSize="9.5" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" LineBreakMode="WordWrap" />
+                        <Label Text="{Binding NurseStatusText}" IsVisible="{Binding HasNurseStatus}" FontSize="9.5" TextColor="{DynamicResource ThemeAccentStrong}" LineBreakMode="WordWrap" />
                         <Label Text="✓ Přihlašovací údaje jsou nastavené." FontSize="9.5" TextColor="{AppThemeBinding Light={StaticResource Success}, Dark={StaticResource SuccessDark}}" IsVisible="{Binding HasNurseCredentials}" />
                         <Entry Text="{Binding NurseUsernameInput}" Placeholder="Uživatelské jméno" />
                         <Entry Text="{Binding NursePasswordInput}" Placeholder="Heslo" IsPassword="True" />
@@ -493,7 +496,7 @@
                     <Button Text="Připojení" Style="{StaticResource SubTabButton}" Command="{Binding SelectSystemSubTabCommand}" CommandParameter="0">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsSystemConnectionSubTab}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                                 <Setter Property="TextColor" Value="{StaticResource White}" />
                             </DataTrigger>
                         </Button.Triggers>
@@ -501,7 +504,7 @@
                     <Button Text="Aktualizace" Style="{StaticResource SubTabButton}" Command="{Binding SelectSystemSubTabCommand}" CommandParameter="3">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsSystemUpdateSubTab}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                                 <Setter Property="TextColor" Value="{StaticResource White}" />
                             </DataTrigger>
                         </Button.Triggers>
@@ -509,7 +512,7 @@
                     <Button Text="Knihovna" Style="{StaticResource SubTabButton}" Command="{Binding SelectSystemSubTabCommand}" CommandParameter="4">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsSystemLibrarySubTab}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                                 <Setter Property="TextColor" Value="{StaticResource White}" />
                             </DataTrigger>
                         </Button.Triggers>
@@ -517,7 +520,7 @@
                     <Button Text="Diagnostika" Style="{StaticResource SubTabButton}" IsVisible="{Binding IsAdminEffective}" Command="{Binding SelectSystemSubTabCommand}" CommandParameter="5">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsSystemDiagnosticsSubTab}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                                 <Setter Property="TextColor" Value="{StaticResource White}" />
                             </DataTrigger>
                         </Button.Triggers>
@@ -555,7 +558,7 @@
                                 <Entry Grid.Column="0" Text="{Binding InviteLinkText}" Placeholder="Vložte odkaz z pozvánky" />
                                 <Button Grid.Column="1" Text="Vložit" Style="{StaticResource SecondaryButton}" Command="{Binding PasteInviteCommand}" />
                             </Grid>
-                            <Label Text="{Binding InviteInfoText}" IsVisible="{Binding HasInviteInfo}" FontSize="9.5" LineBreakMode="WordWrap" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                            <Label Text="{Binding InviteInfoText}" IsVisible="{Binding HasInviteInfo}" FontSize="9.5" LineBreakMode="WordWrap" TextColor="{DynamicResource ThemeAccentStrong}" />
                             <Entry Text="{Binding ActivationEmailText}" Placeholder="Váš e-mail (ideálně pracovní)" Keyboard="Email" />
 
                             <!-- 2026-11-22 (Verze B): an account that already exists on another device — the e-mail above + its password restore the SAME identity; the relay approves that without an admin only against this password. -->
@@ -588,7 +591,7 @@
                             </VerticalStackLayout>
                             <Button Text="Aktivovat" Command="{Binding RequestActivationCommand}" IsEnabled="{Binding CanUseRelayControls}" />
                             </VerticalStackLayout>
-                            <Label Text="{Binding ActivationStatusText}" IsVisible="{Binding HasActivationStatus}" FontSize="9.5" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                            <Label Text="{Binding ActivationStatusText}" IsVisible="{Binding HasActivationStatus}" FontSize="9.5" TextColor="{DynamicResource ThemeAccentStrong}" />
                         </VerticalStackLayout>
 
                         <Button Text="Připojit" Command="{Binding ConnectToRelayCommand}" IsVisible="{Binding IsNotConnected}" IsEnabled="{Binding CanUseRelayControls}" />
@@ -676,7 +679,7 @@
                         <VerticalStackLayout Spacing="6" IsVisible="{Binding HasDiagnosticLogEntries}" BindableLayout.ItemsSource="{Binding DiagnosticLogEntries}">
                             <BindableLayout.ItemTemplate>
                                 <DataTemplate x:DataType="vm:DiagnosticLogItem">
-                                    <Border Style="{StaticResource CardBorder}" Margin="0" BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceAlt}, Dark={StaticResource SurfaceAltDark}}">
+                                    <Border Style="{StaticResource CardBorder}" Margin="0" BackgroundColor="{DynamicResource ThemeSurfaceAlt}">
                                         <VerticalStackLayout Spacing="2">
                                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
                                                 <Label Grid.Column="0" Text="{Binding Level}" FontAttributes="Bold" FontSize="9">
@@ -726,7 +729,7 @@
                     <Button Text="Ladění" Style="{StaticResource SubTabButton}" Command="{Binding SelectAdminSubTabCommand}" CommandParameter="0">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsAdminDebugSubTab}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                                 <Setter Property="TextColor" Value="{StaticResource White}" />
                             </DataTrigger>
                         </Button.Triggers>
@@ -734,7 +737,7 @@
                     <Button Text="Logy" Style="{StaticResource SubTabButton}" Command="{Binding SelectAdminSubTabCommand}" CommandParameter="1">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsAdminLogsSubTab}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                                 <Setter Property="TextColor" Value="{StaticResource White}" />
                             </DataTrigger>
                         </Button.Triggers>
@@ -742,7 +745,7 @@
                     <Button Text="Členové" Style="{StaticResource SubTabButton}" Command="{Binding SelectAdminSubTabCommand}" CommandParameter="2">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsAdminMembersSubTab}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                                 <Setter Property="TextColor" Value="{StaticResource White}" />
                             </DataTrigger>
                         </Button.Triggers>
@@ -750,7 +753,7 @@
                     <Button Text="Nasazení" Style="{StaticResource SubTabButton}" Command="{Binding SelectAdminSubTabCommand}" CommandParameter="3">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsAdminDeploySubTab}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                                 <Setter Property="TextColor" Value="{StaticResource White}" />
                             </DataTrigger>
                         </Button.Triggers>
@@ -758,7 +761,7 @@
                     <Button Text="{Binding AdminAiTabText}" Style="{StaticResource SubTabButton}" IsVisible="{Binding ShowAdminAiSubTab}" Command="{Binding SelectAdminSubTabCommand}" CommandParameter="4">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsAdminAiSubTab}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                                 <Setter Property="TextColor" Value="{StaticResource White}" />
                             </DataTrigger>
                         </Button.Triggers>
@@ -766,7 +769,7 @@
                     <Button Text="Nový člen" Style="{StaticResource SubTabButton}" Command="{Binding SelectAdminSubTabCommand}" CommandParameter="5">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsAdminNewMemberSubTab}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                                 <Setter Property="TextColor" Value="{StaticResource White}" />
                             </DataTrigger>
                         </Button.Triggers>
@@ -774,7 +777,7 @@
                     <Button Text="Zprávy" Style="{StaticResource SubTabButton}" Command="{Binding SelectAdminSubTabCommand}" CommandParameter="6">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsAdminMessagesSubTab}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccent}" />
                                 <Setter Property="TextColor" Value="{StaticResource White}" />
                             </DataTrigger>
                         </Button.Triggers>
@@ -794,7 +797,7 @@
                             <Picker ItemsSource="{Binding SystemMessageValidityChoices}" SelectedIndex="{Binding SystemMessageValidityIndex}" />
                             <Button Text="Odeslat všem" Command="{Binding SendSystemMessageCommand}" IsEnabled="{Binding CanSendSystemMessage}" />
                             <Label Text="{Binding SystemMessageStatusText}" IsVisible="{Binding HasSystemMessageStatus}" FontSize="10.5" LineBreakMode="WordWrap"
-                                   TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                                   TextColor="{DynamicResource ThemeAccentStrong}" />
                         </VerticalStackLayout>
                     </Border>
 
@@ -877,7 +880,7 @@
                         <VerticalStackLayout Spacing="6" BindableLayout.ItemsSource="{Binding DocumentDownloadResults}">
                             <BindableLayout.ItemTemplate>
                                 <DataTemplate x:DataType="vm:DocumentDownloadLogItem">
-                                    <Border Style="{StaticResource CardBorder}" Margin="0" Padding="10,8" BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceAlt}, Dark={StaticResource SurfaceAltDark}}">
+                                    <Border Style="{StaticResource CardBorder}" Margin="0" Padding="10,8" BackgroundColor="{DynamicResource ThemeSurfaceAlt}">
                                         <Grid ColumnDefinitions="*,Auto">
                                             <VerticalStackLayout Grid.Column="0" Spacing="2">
                                                 <Label Text="{Binding DocumentTitle}" FontSize="11" FontAttributes="Bold" LineBreakMode="TailTruncation" />
@@ -911,7 +914,7 @@
                         <VerticalStackLayout Spacing="6" BindableLayout.ItemsSource="{Binding LibraryDocumentAuditResults}">
                             <BindableLayout.ItemTemplate>
                                 <DataTemplate x:DataType="vm:LibraryDocumentAuditItem">
-                                    <Border Style="{StaticResource CardBorder}" Margin="0" Padding="10,8" BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceAlt}, Dark={StaticResource SurfaceAltDark}}">
+                                    <Border Style="{StaticResource CardBorder}" Margin="0" Padding="10,8" BackgroundColor="{DynamicResource ThemeSurfaceAlt}">
                                         <Grid ColumnDefinitions="*,Auto">
                                             <VerticalStackLayout Grid.Column="0" Spacing="2">
                                                 <Label Text="{Binding Decision}" FontSize="11" FontAttributes="Bold" />
@@ -940,7 +943,7 @@
                         <VerticalStackLayout BindableLayout.ItemsSource="{Binding AccessRequests}" Spacing="8">
                             <BindableLayout.ItemTemplate>
                                 <DataTemplate x:DataType="vm:AccessRequestItem">
-                                    <Border Style="{StaticResource CardBorder}" Margin="0" BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceAlt}, Dark={StaticResource SurfaceAltDark}}">
+                                    <Border Style="{StaticResource CardBorder}" Margin="0" BackgroundColor="{DynamicResource ThemeSurfaceAlt}">
                                         <VerticalStackLayout Spacing="6">
                                             <Label Text="{Binding DisplayName}" FontSize="11" FontAttributes="Bold" />
                                             <Label Text="{Binding Email, StringFormat='✉ {0}'}" FontSize="10" />
@@ -987,7 +990,7 @@
                              "Log chyb" nothing visible happened and the ✕ was far up inside a very long card. Now it is above
                              the list, SettingsPage scrolls to it when it opens and back to the tabs when it closes, and a
                              second "Zavřít" sits under the text. -->
-                        <Border x:Name="DeviceLogCard" Style="{StaticResource CardBorder}" Margin="0" IsVisible="{Binding HasDeviceLog}" BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceAlt}, Dark={StaticResource SurfaceAltDark}}">
+                        <Border x:Name="DeviceLogCard" Style="{StaticResource CardBorder}" Margin="0" IsVisible="{Binding HasDeviceLog}" BackgroundColor="{DynamicResource ThemeSurfaceAlt}">
                             <VerticalStackLayout Spacing="6">
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                     <Label Grid.Column="0" Text="{Binding DeviceLogTitle}" FontAttributes="Bold" FontSize="10" LineBreakMode="WordWrap" VerticalOptions="Center" />
@@ -1004,7 +1007,7 @@
                             </CollectionView.ItemsLayout>
                             <CollectionView.ItemTemplate>
                                 <DataTemplate x:DataType="vm:MemberPolicyItem">
-                                    <Border Style="{StaticResource CardBorder}" Margin="0" BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceAlt}, Dark={StaticResource SurfaceAltDark}}">
+                                    <Border Style="{StaticResource CardBorder}" Margin="0" BackgroundColor="{DynamicResource ThemeSurfaceAlt}">
                                         <VerticalStackLayout Spacing="4">
                                             <Label Text="{Binding DisplayName}" FontAttributes="Bold" FontSize="11.5" />
                                             <Label Text="{Binding LastSeenText}" FontSize="9" TextColor="Gray" />
@@ -1135,7 +1138,7 @@
                             <Button Grid.Column="0" Text="Poslat" Command="{Binding ShareInviteCommand}" />
                             <Button Grid.Column="1" Text="Kopírovat odkaz" Style="{StaticResource SecondaryButton}" Command="{Binding CopyInviteCommand}" />
                         </Grid>
-                        <Label Text="{Binding InviteStatusText}" IsVisible="{Binding HasInviteStatus}" FontSize="9.5" LineBreakMode="WordWrap" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                        <Label Text="{Binding InviteStatusText}" IsVisible="{Binding HasInviteStatus}" FontSize="9.5" LineBreakMode="WordWrap" TextColor="{DynamicResource ThemeAccentStrong}" />
                     </VerticalStackLayout>
                 </Border>
 
@@ -1199,7 +1202,7 @@
                         <Label Text="Smaže zálohy účtu (identitu a historii šifrovaných chatů) pod tímto e-mailem. Nové zařízení člena pak počká na vaše schválení a člen si nastaví nové heslo. Stará šifrovaná historie se nedá obnovit — bez hesla ji nikdo neotevře. Vyžaduje admin heslo (pole nahoře)." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
                         <Entry Placeholder="E-mail člena" Text="{Binding ResetAccountEmailText}" Keyboard="Email" />
                         <Button Text="Resetovat účet člena" Style="{StaticResource SecondaryButton}" Command="{Binding ResetAccountCommand}" />
-                        <Label Text="{Binding ResetAccountStatusText}" IsVisible="{Binding HasResetAccountStatus}" FontSize="9.5" LineBreakMode="WordWrap" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                        <Label Text="{Binding ResetAccountStatusText}" IsVisible="{Binding HasResetAccountStatus}" FontSize="9.5" LineBreakMode="WordWrap" TextColor="{DynamicResource ThemeAccentStrong}" />
                     </VerticalStackLayout>
                 </Border>
 

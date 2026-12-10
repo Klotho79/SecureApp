@@ -16,7 +16,7 @@
             <Setter Property="FontAttributes" Value="Bold" />
             <Setter Property="FontSize" Value="11" />
             <Setter Property="Margin" Value="4,14,0,0" />
-            <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource PrimaryDark}}" />
+            <Setter Property="TextColor" Value="{DynamicResource ThemeAccent}" />
         </Style>
     </ContentPage.Resources>
 
@@ -78,7 +78,7 @@
         <Grid IsVisible="{Binding IsDesktopLayout}" ColumnDefinitions="310,Auto,*">
 
             <Border Grid.Column="0" StrokeThickness="0" StrokeShape="Rectangle" Padding="0"
-                    BackgroundColor="{AppThemeBinding Light=White, Dark={StaticResource SurfaceAltDark}}">
+                    BackgroundColor="{AppThemeBinding Light=White, Dark={DynamicResource ThemeSurfaceAlt}}">
                 <ScrollView>
                     <VerticalStackLayout Padding="16,24,16,24" Spacing="0">
                         <Label Text="Redakce" Style="{StaticResource PageTitle}" Margin="12,0,0,0" />
@@ -121,7 +121,7 @@
                 </ScrollView>
             </Border>
 
-            <BoxView Grid.Column="1" WidthRequest="1" Color="{AppThemeBinding Light={StaticResource SurfaceAlt}, Dark={StaticResource Gray500}}" />
+            <BoxView Grid.Column="1" WidthRequest="1" Color="{AppThemeBinding Light={DynamicResource ThemeSurfaceAlt}, Dark={StaticResource Gray500}}" />
 
             <ScrollView Grid.Column="2">
                 <VerticalStackLayout Padding="32,28,32,28" Spacing="6" MaximumWidthRequest="860" HorizontalOptions="Start">

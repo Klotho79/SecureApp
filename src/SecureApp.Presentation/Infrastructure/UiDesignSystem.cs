@@ -1,4 +1,5 @@
-﻿using Microsoft.Maui.Controls;
+﻿using System.Linq;
+using Microsoft.Maui.Controls;
 using Microsoft.Maui.Storage;
 using SecureApp.Domain.Enums;
 
@@ -13,6 +14,7 @@ namespace SecureApp.Presentation.Infrastructure;
 public static class UiDesignSystem
 {
     public static string StylePresetPreferenceKey => Profiles.ActiveProfile.PrefKey("admin_ui_style_preset");
+    public static string StylePalettePreferenceKey => Profiles.ActiveProfile.PrefKey("admin_ui_style_palette");
     public static string DensityPresetPreferenceKey => Profiles.ActiveProfile.PrefKey("admin_ui_density_preset");
     public static string DashboardLayoutPreferenceKey => Profiles.ActiveProfile.PrefKey("admin_ui_dashboard_layout");
     public static string SettingsLayoutPreferenceKey => Profiles.ActiveProfile.PrefKey("admin_ui_settings_layout");
@@ -33,6 +35,51 @@ public static class UiDesignSystem
         "Vzdušná"
     ];
 
+    /// <summary>
+    /// Accent-colour palettes per style (2026-12-09) — orthogonal to the style itself: the style
+    /// (<see cref="StylePresetChoices"/>) fixes the layout/surface/card look, the palette here only
+    /// swaps the accent-colour family (Primary/AccentSoft/AccentStrong, light+dark) on top of it. Key
+    /// is the style index (1=A..4=D); style 0 (Výchozí) has no palette — it stays the single
+    /// untouched baseline look, same hard rule as everywhere else in this file. Each style's own
+    /// palette list keeps that style's first/default entry identical to its original single accent,
+    /// so picking palette 0 for any style reproduces exactly what shipped before this feature.
+    /// </summary>
+    private static readonly Dictionary<int, (string Name, string PrimaryLight, string PrimaryDark, string AccentSoftLight, string AccentSoftDark, string AccentStrongLight, string AccentStrongDark)[]> StylePalettes = new()
+    {
+        // A · Healthcare Blue — blue-family variants only, to stay "Healthcare Blue".
+        [1] =
+        [
+            ("Klinická modrá", "#137CC3", "#48C8FF", "#DDEEFF", "#12385F", "#0C548C", "#9BE2FF"),
+            ("Námořní indigo", "#2541B2", "#8FA8FF", "#E2E7FC", "#1C2550", "#1E307E", "#C2CEFF"),
+            ("Nebeská tyrkys", "#0E9CB0", "#5FE3EF", "#D8F4F7", "#113A40", "#0B6E7D", "#8FEAF2")
+        ],
+        // B · iOS-style Clean — the style's own neutral surfaces stay, only the one accent used for the active filter/icons changes.
+        [2] =
+        [
+            ("iOS modrá", "#2563EB", "#83AFFF", "#E8F0FF", "#1C2C4A", "#1D4ED8", "#A8C4FF"),
+            ("Mátová", "#0D9488", "#5EEAD4", "#E3FBF7", "#143B36", "#0B766B", "#9BEFE1"),
+            ("Levandulová", "#7C3AED", "#C4B5FD", "#F1E9FE", "#2E1F52", "#6626C8", "#D8CCFF")
+        ],
+        // C · Soft Medical Bento — warm ivory surfaces stay; accent swaps between sage/terracotta/mustard, all matching the style's warm-plane feel.
+        [3] =
+        [
+            ("Šalvějová", "#2A7B6F", "#6FC9BB", "#E3F2EF", "#16302B", "#1F5A51", "#8FE0D1"),
+            ("Terakota", "#B5603C", "#E8A379", "#FBEADF", "#3A2416", "#8A4529", "#F2C1A0"),
+            ("Pšeničná hořčice", "#A47E1B", "#E0BE63", "#FAF1DA", "#3A2E0F", "#7D5E12", "#F0D68C")
+        ],
+        // D · Medical Teal — mint/emerald family variants.
+        [4] =
+        [
+            ("Klasická teal", "#009F8A", "#19D3B0", "#D9F5EF", "#0F3D3C", "#0B6B5E", "#6FEFD9"),
+            ("Smaragdová", "#0E8F3F", "#6EE08A", "#DEF7E4", "#133A1E", "#0A6830", "#A6EFB8"),
+            ("Hlubinná tyrkys", "#0B7A93", "#5FD0E8", "#D7F1F6", "#0F3A45", "#085A6D", "#9DE4F0")
+        ]
+    };
+
+    /// <summary>Palette names for the given style, in picker order; empty for style 0 (no palette concept).</summary>
+    public static IReadOnlyList<string> GetStylePaletteChoices(int styleIndex)
+        => StylePalettes.TryGetValue(styleIndex, out var palettes) ? palettes.Select(p => p.Name).ToArray() : [];
+
     public static IReadOnlyList<string> DashboardLayoutChoices { get; } =
     [
         "Klasický seznam",
@@ -46,7 +93,7 @@ public static class UiDesignSystem
     ];
 
     private static Role _lastEffectiveRole = Role.Modifier;
-    private static (int Style, int Density, bool Dark)? _appliedSignature;
+    private static (int Style, int Palette, int Density, bool Dark)? _appliedSignature;
 
     public static bool IsAdminEligible(Role effectiveRole) => effectiveRole == Role.Admin;
 
@@ -55,8 +102,27 @@ public static class UiDesignSystem
     public static int GetSavedDashboardLayout() => Math.Clamp(Preferences.Default.Get(DashboardLayoutPreferenceKey, 0), 0, DashboardLayoutChoices.Count - 1);
     public static int GetSavedSettingsLayout() => Math.Clamp(Preferences.Default.Get(SettingsLayoutPreferenceKey, 0), 0, SettingsLayoutChoices.Count - 1);
 
+    /// <summary>Saved palette index for a given style, clamped to that style's own palette count (0 for style 0, which has none).</summary>
+    public static int GetSavedStylePalette(int styleIndex)
+    {
+        var count = StylePalettes.TryGetValue(styleIndex, out var palettes) ? palettes.Length : 0;
+        if (count == 0) return 0;
+        return Math.Clamp(Preferences.Default.Get(StylePalettePreferenceKey, 0), 0, count - 1);
+    }
+
     public static void SetStylePreset(int index)
-        => Preferences.Default.Set(StylePresetPreferenceKey, Math.Clamp(index, 0, StylePresetChoices.Count - 1));
+    {
+        Preferences.Default.Set(StylePresetPreferenceKey, Math.Clamp(index, 0, StylePresetChoices.Count - 1));
+        // A palette index that made sense for the previous style may not exist/mean the same thing
+        // for the new one — always start back at that style's own default (index 0) on a style change.
+        Preferences.Default.Set(StylePalettePreferenceKey, 0);
+    }
+
+    public static void SetStylePalette(int styleIndex, int paletteIndex)
+    {
+        var count = StylePalettes.TryGetValue(styleIndex, out var palettes) ? palettes.Length : 0;
+        Preferences.Default.Set(StylePalettePreferenceKey, count == 0 ? 0 : Math.Clamp(paletteIndex, 0, count - 1));
+    }
 
     public static void SetDensityPreset(int index)
         => Preferences.Default.Set(DensityPresetPreferenceKey, Math.Clamp(index, 0, DensityPresetChoices.Count - 1));
@@ -103,6 +169,7 @@ public static class UiDesignSystem
 
         var admin = IsAdminEligible(effectiveRole);
         var styleIndex = admin ? GetSavedStylePreset() : 0;
+        var paletteIndex = admin ? GetSavedStylePalette(styleIndex) : 0;
         var densityIndex = admin ? GetSavedDensityPreset() : 0;
         var isDark = app.RequestedTheme == AppTheme.Dark;
 
@@ -110,7 +177,7 @@ public static class UiDesignSystem
         // implicit Page/Button/CardBorder styles, so rewriting them re-evaluates every live control in
         // the app. Apply() runs on each dashboard/settings load — doing the work when nothing changed
         // made animations and scrolling stutter. Only re-apply when the effective look really changed.
-        var signature = (styleIndex, densityIndex, isDark);
+        var signature = (styleIndex, paletteIndex, densityIndex, isDark);
         if (_appliedSignature == signature) return;
         _appliedSignature = signature;
         var res = app.Resources;
@@ -120,7 +187,7 @@ public static class UiDesignSystem
         // page/card/accent hex from that design). A shared RoundRectangle/Shadow *instance* handed
         // to every CardBorder via DynamicResource crashed the app (each Border fights to become
         // that one object's Parent) — depth here is stroke-color-only, no shared shape/shadow object.
-        var (pageBg, cardBg, cardStroke, surfaceAlt, headingFont, btnRadius, primaryLight, primaryDark, accentSoftLight, accentSoftDark, accentStrongLight, accentStrongDark) = styleIndex switch
+        var (pageBg, cardBg, cardStroke, surfaceAlt, headingFont, btnRadius) = styleIndex switch
         {
             // A · Healthcare Blue — saturated hospital blue surfaces, especially in dark mode.
             1 => (
@@ -129,13 +196,7 @@ public static class UiDesignSystem
                 cardStroke: Color.FromArgb(isDark ? "#1B5B91" : "#C8DDF3"),
                 surfaceAlt: Color.FromArgb(isDark ? "#104878" : "#D9EBFC"),
                 headingFont: "PlexSans",
-                btnRadius: 16,
-                primaryLight: "#137CC3",
-                primaryDark: "#48C8FF",
-                accentSoftLight: "#DDEEFF",
-                accentSoftDark: "#12385F",
-                accentStrongLight: "#0C548C",
-                accentStrongDark: "#9BE2FF"
+                btnRadius: 16
             ),
             // B · iOS-style Clean — restrained blue-gray surfaces and crisp white cards.
             2 => (
@@ -144,13 +205,7 @@ public static class UiDesignSystem
                 cardStroke: Color.FromArgb(isDark ? "#36445C" : "#E0E7F1"),
                 surfaceAlt: Color.FromArgb(isDark ? "#263249" : "#E8EEF8"),
                 headingFont: "PlexSans",
-                btnRadius: 18,
-                primaryLight: "#2563EB",
-                primaryDark: "#83AFFF",
-                accentSoftLight: "#E8F0FF",
-                accentSoftDark: "#1C2C4A",
-                accentStrongLight: "#1D4ED8",
-                accentStrongDark: "#A8C4FF"
+                btnRadius: 18
             ),
             // C · Soft Medical Bento — warm ivory plane, white cards, sage-green accent.
             3 => (
@@ -159,13 +214,7 @@ public static class UiDesignSystem
                 cardStroke: Color.FromArgb(isDark ? "#302E26" : "#ECE9E2"),
                 surfaceAlt: Color.FromArgb(isDark ? "#262520" : "#F1EEE7"),
                 headingFont: "SpectralSemibold",
-                btnRadius: 18,
-                primaryLight: "#2A7B6F",
-                primaryDark: "#6FC9BB",
-                accentSoftLight: "#E3F2EF",
-                accentSoftDark: "#16302B",
-                accentStrongLight: "#1F5A51",
-                accentStrongDark: "#8FE0D1"
+                btnRadius: 18
             ),
             // D · Medical Teal — mint/emerald clinical palette, per plans/UI_DESIGN_PROPOSAL_REFERENCE_3.md
             // (design/reference-3.png, third column). Admin-only preview preset (2026-12-08).
@@ -175,13 +224,7 @@ public static class UiDesignSystem
                 cardStroke: Color.FromArgb(isDark ? "#176566" : "#CDEDE5"),
                 surfaceAlt: Color.FromArgb(isDark ? "#0E3D3D" : "#DFF3EE"),
                 headingFont: "PlexSans",
-                btnRadius: 16,
-                primaryLight: "#009F8A",
-                primaryDark: "#19D3B0",
-                accentSoftLight: "#D9F5EF",
-                accentSoftDark: "#0F3D3C",
-                accentStrongLight: "#0B6B5E",
-                accentStrongDark: "#6FEFD9"
+                btnRadius: 16
             ),
             // 0 · Výchozí (současný vzhled 1:1 — žádný stín, radius 12, beze změny)
             _ => (
@@ -190,15 +233,17 @@ public static class UiDesignSystem
                 cardStroke: Color.FromArgb(isDark ? "#404040" : "#E4E8EB"),
                 surfaceAlt: Color.FromArgb(isDark ? "#232729" : "#EEF2F5"),
                 headingFont: "SpectralSemibold",
-                btnRadius: 8,
-                primaryLight: "#14688A",
-                primaryDark: "#6FC3E5",
-                accentSoftLight: "#E3F0F5",
-                accentSoftDark: "#123240",
-                accentStrongLight: "#0D4E64",
-                accentStrongDark: "#7FCBE8"
+                btnRadius: 8
             )
         };
+
+        // 1b. Accent-colour palette (2026-12-09) — orthogonal to the style's surface look above.
+        // Style 0 keeps its single original teal accent (no palette concept there, see StylePalettes'
+        // own doc comment); styles 1-4 look up the Admin's chosen palette for that style.
+        var (primaryLight, primaryDark, accentSoftLight, accentSoftDark, accentStrongLight, accentStrongDark) =
+            StylePalettes.TryGetValue(styleIndex, out var palettes)
+                ? (palettes[paletteIndex].PrimaryLight, palettes[paletteIndex].PrimaryDark, palettes[paletteIndex].AccentSoftLight, palettes[paletteIndex].AccentSoftDark, palettes[paletteIndex].AccentStrongLight, palettes[paletteIndex].AccentStrongDark)
+                : ("#14688A", "#6FC3E5", "#E3F0F5", "#123240", "#0D4E64", "#7FCBE8");
 
         res["ThemePageBg"] = pageBg;
         // The three reference directions each get a distinct light/dark page wash.

@@ -330,6 +330,16 @@ public sealed partial class SettingsViewModel
     [ObservableProperty]
     public partial int AdminStylePresetIndex { get; set; }
 
+    /// <summary>Palette names for the currently selected style (2026-12-09) — recomputed whenever the style changes; empty for style 0, which has no palette concept.</summary>
+    [ObservableProperty]
+    public partial IReadOnlyList<string> AdminStylePaletteChoices { get; set; } = [];
+
+    [ObservableProperty]
+    public partial int AdminStylePaletteIndex { get; set; }
+
+    [ObservableProperty]
+    public partial bool HasAdminStylePalette { get; set; }
+
     [ObservableProperty]
     public partial int AdminDensityPresetIndex { get; set; }
 
@@ -360,6 +370,9 @@ public sealed partial class SettingsViewModel
     {
         _adminUiDesignLoaded = false;
         AdminStylePresetIndex = Infrastructure.UiDesignSystem.GetSavedStylePreset();
+        HasAdminStylePalette = AdminStylePresetIndex != 0;
+        AdminStylePaletteChoices = Infrastructure.UiDesignSystem.GetStylePaletteChoices(AdminStylePresetIndex);
+        AdminStylePaletteIndex = Infrastructure.UiDesignSystem.GetSavedStylePalette(AdminStylePresetIndex);
         AdminDensityPresetIndex = Infrastructure.UiDesignSystem.GetSavedDensityPreset();
         AdminDashboardLayoutIndex = Infrastructure.UiDesignSystem.GetSavedDashboardLayout();
         AdminSettingsLayoutIndex = Infrastructure.UiDesignSystem.GetSavedSettingsLayout();
@@ -377,13 +390,26 @@ public sealed partial class SettingsViewModel
     partial void OnAdminStylePresetIndexChanged(int value)
     {
         if (!_adminUiDesignLoaded || value < 0) return;
-        Infrastructure.UiDesignSystem.SetStylePreset(value);
+        Infrastructure.UiDesignSystem.SetStylePreset(value); // also resets the saved palette index to 0 for the new style
+        HasAdminStylePalette = value != 0;
+        AdminStylePaletteChoices = Infrastructure.UiDesignSystem.GetStylePaletteChoices(value);
+        AdminStylePaletteIndex = 0;
         ApplyEffectiveAdminUiDesign();
         // 2026-12-04, user's own ask: don't make them click "Obnovit rozhraní" by hand after every
-        // style pick (felt like having to restart the app) — StaticResource-bound tabs only pick up
-        // the new tokens via a full Shell rebuild, so just do that automatically here.
-        App.ReloadShellToSettings();
+        // style pick. Used to require a full Shell rebuild (App.ReloadShellToSettings) because tabs
+        // were StaticResource-bound and never picked up a changed token; now that every color token
+        // is DynamicResource (2026-12-09 fix), every live page re-renders immediately on its own —
+        // the rebuild was also the cause of a multi-second freeze on every style switch.
         AdminUiDesignStatusText = "Styl použit.";
+    }
+
+    /// <summary>Accent-palette pick for the current style (2026-12-09) — orthogonal to the style itself, see UiDesignSystem's own doc comment.</summary>
+    partial void OnAdminStylePaletteIndexChanged(int value)
+    {
+        if (!_adminUiDesignLoaded || value < 0) return;
+        Infrastructure.UiDesignSystem.SetStylePalette(AdminStylePresetIndex, value);
+        ApplyEffectiveAdminUiDesign();
+        AdminUiDesignStatusText = "Paleta barev použita.";
     }
 
     partial void OnAdminDensityPresetIndexChanged(int value)

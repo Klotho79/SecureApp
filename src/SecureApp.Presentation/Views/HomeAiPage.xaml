@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8" ?>
+﻿<?xml version="1.0" encoding="UTF-8" ?>
 <ContentPage
     x:Class="SecureApp.Presentation.Views.HomeAiPage"
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
@@ -60,10 +60,10 @@
             <CollectionView.ItemTemplate>
                 <DataTemplate x:DataType="vm:HomeAiMessage">
                     <Border Padding="10,8" StrokeShape="RoundRectangle 12" Stroke="Transparent" Margin="0,0,24,0"
-                            BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceAlt}, Dark={StaticResource SurfaceAltDark}}">
+                            BackgroundColor="{DynamicResource ThemeSurfaceAlt}">
                         <Border.Triggers>
                             <DataTrigger TargetType="Border" Binding="{Binding IsUser}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource AccentSoft}, Dark={StaticResource AccentSoftDark}}" />
+                                <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccentSoft}" />
                                 <Setter Property="Margin" Value="24,0,0,0" />
                             </DataTrigger>
                             <DataTrigger TargetType="Border" Binding="{Binding IsError}" Value="True">

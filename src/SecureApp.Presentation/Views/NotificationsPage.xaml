@@ -105,7 +105,7 @@
 
                                     <!-- Current-status badge — color-coded, same tokens as the picker dialog's tiles. -->
                                     <Border Grid.Column="1" Padding="10,5" StrokeThickness="0" StrokeShape="RoundRectangle 999" HorizontalOptions="End"
-                                            BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceAlt}, Dark={StaticResource SurfaceAltDark}}"
+                                            BackgroundColor="{DynamicResource ThemeSurfaceAlt}"
                                             IsVisible="{Binding HasCurrentStatus}">
                                         <HorizontalStackLayout Spacing="6">
                                             <BoxView WidthRequest="6" HeightRequest="6" CornerRadius="3" VerticalOptions="Center"
@@ -303,7 +303,7 @@
                 <VerticalStackLayout Spacing="6" BindableLayout.ItemsSource="{Binding ChatQuickAccess}">
                     <BindableLayout.ItemTemplate>
                         <DataTemplate x:DataType="vm:ChatQuickAccessItem">
-                            <Border Style="{StaticResource CardBorder}" Margin="0" Padding="10,8" BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceAlt}, Dark={StaticResource SurfaceAltDark}}">
+                            <Border Style="{StaticResource CardBorder}" Margin="0" Padding="10,8" BackgroundColor="{DynamicResource ThemeSurfaceAlt}">
                                 <Border.GestureRecognizers>
                                     <TapGestureRecognizer Command="{Binding OpenCommand}" CommandParameter="{Binding .}" />
                                 </Border.GestureRecognizers>
@@ -345,7 +345,7 @@
                             <VerticalStackLayout Spacing="6" IsVisible="{Binding IsExpanded}" BindableLayout.ItemsSource="{Binding VisibleEntries}">
                                 <BindableLayout.ItemTemplate>
                                     <DataTemplate x:DataType="vm:NotificationListItem">
-                                        <Border Style="{StaticResource CardBorder}" Margin="0" Padding="10,8" BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceAlt}, Dark={StaticResource SurfaceAltDark}}">
+                                        <Border Style="{StaticResource CardBorder}" Margin="0" Padding="10,8" BackgroundColor="{DynamicResource ThemeSurfaceAlt}">
                                             <Border.GestureRecognizers>
                                                 <TapGestureRecognizer Command="{Binding OpenCommand}" CommandParameter="{Binding .}" />
                                             </Border.GestureRecognizers>
@@ -404,7 +404,7 @@
                 </Grid>
 
                 <Border Padding="10,5" StrokeThickness="0" StrokeShape="RoundRectangle 999" HorizontalOptions="Start"
-                        BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceAlt}, Dark={StaticResource SurfaceAltDark}}"
+                        BackgroundColor="{DynamicResource ThemeSurfaceAlt}"
                         IsVisible="{Binding ActiveRoomStatusPicker.HasCurrentStatus}">
                     <HorizontalStackLayout Spacing="6">
                         <BoxView WidthRequest="6" HeightRequest="6" CornerRadius="3" VerticalOptions="Center"
@@ -450,7 +450,7 @@
                             <Border Margin="0,0,7,7" MinimumWidthRequest="146" HeightRequest="44" Padding="11,0" StrokeThickness="1"
                                     StrokeShape="RoundRectangle 11"
                                     Stroke="{AppThemeBinding Light={StaticResource Gray100}, Dark={StaticResource Gray600}}"
-                                    BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceAlt}, Dark={StaticResource SurfaceAltDark}}">
+                                    BackgroundColor="{DynamicResource ThemeSurfaceAlt}">
                                 <Border.GestureRecognizers>
                                     <TapGestureRecognizer
                                         Command="{Binding Source={RelativeSource AncestorType={x:Type vm:NotificationsViewModel}}, Path=PickMyRoomStatusCommand}"

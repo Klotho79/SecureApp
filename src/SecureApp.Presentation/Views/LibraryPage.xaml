@@ -18,13 +18,13 @@
             <Border Style="{StaticResource CardBorder}" Margin="0" Padding="12,10">
                 <Grid ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="10">
 
-                    <Border Grid.Column="0" WidthRequest="32" HeightRequest="32" Padding="0" StrokeShape="RoundRectangle 8" Stroke="Transparent" BackgroundColor="{AppThemeBinding Light={StaticResource AccentSoft}, Dark={StaticResource AccentSoftDark}}" VerticalOptions="Center">
+                    <Border Grid.Column="0" WidthRequest="32" HeightRequest="32" Padding="0" StrokeShape="RoundRectangle 8" Stroke="Transparent" BackgroundColor="{DynamicResource ThemeAccentSoft}" VerticalOptions="Center">
                         <Label Text="📄" FontSize="12" HorizontalOptions="Center" VerticalOptions="Center" />
                     </Border>
 
                     <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
                         <Label Text="{Binding FileName}" FontSize="11" FontAttributes="Bold" LineBreakMode="TailTruncation" />
-                        <Label Text="{Binding FolderPath}" IsVisible="{Binding HasFolder}" FontSize="9" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" LineBreakMode="TailTruncation" />
+                        <Label Text="{Binding FolderPath}" IsVisible="{Binding HasFolder}" FontSize="9" TextColor="{DynamicResource ThemeAccentStrong}" LineBreakMode="TailTruncation" />
                         <Label Text="{Binding SizeAndDateText}" FontSize="8.5" TextColor="{AppThemeBinding Light={StaticResource Gray400}, Dark={StaticResource Gray300}}" />
                         <Label Text="{Binding OpenHint}" IsVisible="{Binding HasOpenHint}" FontSize="9" TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}" />
                     </VerticalStackLayout>
@@ -84,11 +84,11 @@
                     <BindableLayout.ItemTemplate>
                         <DataTemplate x:DataType="vm:CategoryChipItem">
                             <Border Padding="14,10" Margin="0,0,10,0" StrokeShape="RoundRectangle 12" Stroke="Transparent"
-                                    BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceAlt}, Dark={StaticResource SurfaceAltDark}}">
+                                    BackgroundColor="{DynamicResource ThemeSurfaceAlt}">
                                 <Border.Triggers>
                                     <DataTrigger TargetType="Border" Binding="{Binding IsSelected}" Value="True">
-                                        <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource AccentSoft}, Dark={StaticResource AccentSoftDark}}" />
-                                        <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                                        <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccentSoft}" />
+                                        <Setter Property="Stroke" Value="{DynamicResource ThemeAccentStrong}" />
                                     </DataTrigger>
                                 </Border.Triggers>
                                 <Border.GestureRecognizers>

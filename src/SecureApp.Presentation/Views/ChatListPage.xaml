@@ -67,8 +67,8 @@
                                             <TapGestureRecognizer Tapped="OnConversationRowTapped" />
                                         </Border.GestureRecognizers>
                                         <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
-                                            <Border Grid.Column="0" WidthRequest="34" HeightRequest="34" Padding="0" StrokeShape="RoundRectangle 17" Stroke="Transparent" BackgroundColor="{AppThemeBinding Light={StaticResource AccentSoft}, Dark={StaticResource AccentSoftDark}}" VerticalOptions="Center">
-                                                <Label Text="{Binding Initials}" FontFamily="SpectralSemibold" FontSize="10" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" HorizontalOptions="Center" VerticalOptions="Center" />
+                                            <Border Grid.Column="0" WidthRequest="34" HeightRequest="34" Padding="0" StrokeShape="RoundRectangle 17" Stroke="Transparent" BackgroundColor="{DynamicResource ThemeAccentSoft}" VerticalOptions="Center">
+                                                <Label Text="{Binding Initials}" FontFamily="SpectralSemibold" FontSize="10" TextColor="{DynamicResource ThemeAccentStrong}" HorizontalOptions="Center" VerticalOptions="Center" />
                                             </Border>
                                             <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" Spacing="1">
                                                 <HorizontalStackLayout Spacing="6">
@@ -86,7 +86,7 @@
                                                     <DataTrigger TargetType="Label" Binding="{Binding IsUnread}" Value="True">
                                                         <Setter Property="Text" Value="&#x25CF; nové" />
                                                         <Setter Property="FontAttributes" Value="Bold" />
-                                                        <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                                                        <Setter Property="TextColor" Value="{DynamicResource ThemeAccentStrong}" />
                                                     </DataTrigger>
                                                 </Label.Triggers>
                                             </Label>

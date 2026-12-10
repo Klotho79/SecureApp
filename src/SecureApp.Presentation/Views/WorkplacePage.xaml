@@ -33,7 +33,7 @@
                         <Label Grid.Column="0" Text="{Binding Today.Glyph}" FontSize="22.5" VerticalOptions="Center" />
                         <VerticalStackLayout Grid.Column="1" Spacing="1">
                             <Label Text="{Binding Today.DisplayTypeLabel}" FontSize="13.5" FontAttributes="Bold" IsVisible="{Binding Today.HasDisplayTypeLabel}" />
-                            <Label Text="{Binding Today.WorkplaceText}" FontSize="11" IsVisible="{Binding Today.HasWorkplace}" TextColor="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                            <Label Text="{Binding Today.WorkplaceText}" FontSize="11" IsVisible="{Binding Today.HasWorkplace}" TextColor="{DynamicResource ThemeAccentStrong}" />
                         </VerticalStackLayout>
                         <Label Grid.Column="2" Text="{Binding Today.TimeText}" FontSize="10.5" TextColor="Gray" VerticalOptions="Center" IsVisible="{Binding Today.HasTime}" />
                     </Grid>
@@ -64,7 +64,7 @@
                         </Border.GestureRecognizers>
                         <Border.Triggers>
                             <DataTrigger TargetType="Border" Binding="{Binding IsMonthView}" Value="False">
-                                <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                                <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccentStrong}" />
                             </DataTrigger>
                         </Border.Triggers>
                         <Label Text="Týden" Style="{StaticResource ChipLabel}">
@@ -81,7 +81,7 @@
                         </Border.GestureRecognizers>
                         <Border.Triggers>
                             <DataTrigger TargetType="Border" Binding="{Binding IsMonthView}" Value="True">
-                                <Setter Property="BackgroundColor" Value="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                                <Setter Property="BackgroundColor" Value="{DynamicResource ThemeAccentStrong}" />
                             </DataTrigger>
                         </Border.Triggers>
                         <Label Text="Měsíc" Style="{StaticResource ChipLabel}">
@@ -128,7 +128,7 @@
                             </Border.GestureRecognizers>
                             <Border.Triggers>
                                 <DataTrigger TargetType="Border" Binding="{Binding IsToday}" Value="True">
-                                    <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                                    <Setter Property="Stroke" Value="{DynamicResource ThemeAccentStrong}" />
                                 </DataTrigger>
                             </Border.Triggers>
                             <Grid ColumnDefinitions="60,6,*,Auto" ColumnSpacing="8">
@@ -179,7 +179,7 @@
                                  aren't color. -->
                             <Border.Triggers>
                                 <DataTrigger TargetType="Border" Binding="{Binding IsToday}" Value="True">
-                                    <Setter Property="Stroke" Value="{AppThemeBinding Light={StaticResource AccentStrong}, Dark={StaticResource AccentStrongDark}}" />
+                                    <Setter Property="Stroke" Value="{DynamicResource ThemeAccentStrong}" />
                                 </DataTrigger>
                                 <DataTrigger TargetType="Border" Binding="{Binding IsCurrentMonth}" Value="False">
                                     <Setter Property="Opacity" Value="0.6" />
