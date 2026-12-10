@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.1.67",
+    "code": 173,
+    "date": "10. 12. 2026",
+    "items": [
+      "Opraveno: nadpis „Nástěnka“ v Kokpit rozložení teď vypadá stejně jako všude jinde (a pár dalších drobných nesrovnalostí v nadpisech stránek).",
+      "Odpolední směny: u každého dne appka navíc ukazuje, kdo je na „Sály a ARIM 13-19 h“ reálně zapsaný na Opicentru (jen pro přehled)."
+    ]
+  },
+  {
     "version": "0.1.66",
     "code": 172,
     "date": "10. 12. 2026",

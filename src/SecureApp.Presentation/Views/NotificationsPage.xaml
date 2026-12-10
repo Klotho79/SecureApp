@@ -185,7 +185,7 @@
             <VerticalStackLayout Spacing="12" IsVisible="{Binding UseAdminCockpitLayout}">
                 <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8" Margin="0,2,0,0">
                     <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
-                        <Label Text="Nástěnka" FontSize="20" FontAttributes="Bold" />
+                        <Label Text="Nástěnka" Style="{StaticResource PageTitle}" />
                         <Label Text="Váš pracovní přehled" FontSize="11" TextColor="{DynamicResource ThemeAccentStrong}" />
                     </VerticalStackLayout>
                     <Button Grid.Column="1" Text="🔍" Style="{StaticResource SecondaryButton}" WidthRequest="44" Padding="0" Clicked="OnSearchClicked" SemanticProperties.Hint="Hledat" />

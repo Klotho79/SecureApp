@@ -18,7 +18,7 @@
 
         <ScrollView Grid.Row="1">
             <VerticalStackLayout Padding="20,18" Spacing="12">
-                <Label x:Name="TitleLabel" FontSize="20" FontAttributes="Bold" LineBreakMode="WordWrap" />
+                <Label x:Name="TitleLabel" Style="{StaticResource PageTitle}" LineBreakMode="WordWrap" />
                 <Label x:Name="BodyLabel" FontSize="14" LineBreakMode="WordWrap" />
             </VerticalStackLayout>
         </ScrollView>

@@ -30,7 +30,10 @@
                         <Label Text="{Binding DayText}" FontAttributes="Bold" FontSize="13" />
                         <Label Text="{Binding Specialty}" FontSize="9.5" TextColor="Gray" LineBreakMode="TailTruncation" />
                     </VerticalStackLayout>
-                    <Label Grid.Column="1" Text="{Binding Status}" FontSize="13" VerticalOptions="Center" LineBreakMode="WordWrap" />
+                    <VerticalStackLayout Grid.Column="1" Spacing="1" VerticalOptions="Center">
+                        <Label Text="{Binding Status}" FontSize="13" LineBreakMode="WordWrap" />
+                        <Label Text="{Binding OpicentrumRealText}" FontSize="10" TextColor="{DynamicResource ThemeAccentStrong}" IsVisible="{Binding HasOpicentrumRealText}" LineBreakMode="TailTruncation" />
+                    </VerticalStackLayout>
                     <FlexLayout Grid.Row="1" Grid.ColumnSpan="2" Wrap="Wrap" JustifyContent="End">
                         <Button Text="Zapsat mě" FontSize="12" Padding="12,0" HeightRequest="34" Margin="4,0,0,0" IsVisible="{Binding CanClaim}" Clicked="OnClaimClicked" />
                         <Button Text="Potvrdit" FontSize="12" Padding="12,0" HeightRequest="34" Margin="4,0,0,0" IsVisible="{Binding CanConfirm}" Clicked="OnConfirmClicked" />

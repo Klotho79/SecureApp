@@ -157,4 +157,17 @@ public interface IOpicentrumSyncService
     /// silent one: see this method's own implementation remarks).
     /// </summary>
     Task<OpicentrumAfternoonAssignResult> AssignRoboticOperativaAsync(DateOnly date, string personName, CancellationToken ct = default);
+
+    /// <summary>
+    /// Read-only opposite of <see cref="AssignRoboticOperativaAsync"/>: everyone's real "Sály a ARIM
+    /// 13-19 h" assignment (odpoledky.php's 1st duty column, the real-world afternoon OR/ARIM coverage
+    /// the app's own "Odpolední směny" self-signup calendar conceptually mirrors) for the whole month
+    /// containing <paramref name="month"/>, keyed by date (plain display text — a person's name, or the
+    /// page's own free/blocked wording — never parsed further). One login for the whole month, same
+    /// row-isolation parsing as <see cref="AssignRoboticOperativaAsync"/>'s own cell lookup, just read
+    /// for every date's 1st cell instead of one date's 3rd. For display only, never written back.
+    /// Current month only (same URL-parameter gap as <see cref="AssignRoboticOperativaAsync"/>) — a date
+    /// outside the fetched month simply will not be a key in the result.
+    /// </summary>
+    Task<IReadOnlyDictionary<DateOnly, string>> FetchSalyArimAfternoonAsync(DateOnly month, CancellationToken ct = default);
 }

@@ -997,6 +997,33 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
         }
     }
 
+    /// <inheritdoc cref="IOpicentrumSyncService.FetchSalyArimAfternoonAsync"/>
+    public Task<IReadOnlyDictionary<DateOnly, string>> FetchSalyArimAfternoonAsync(DateOnly month, CancellationToken ct = default) =>
+        WithSessionAsync(async http =>
+        {
+            var html = await http.GetStringAsync("odpoledky.php?akce=ukazodpoledky", ct);
+            var result = new Dictionary<DateOnly, string>();
+
+            var dateMatches = Regex.Matches(html, @"<b>(\d{2}\.\d{2}\.\d{4})</b>", RegexOptions.None, TimeSpan.FromSeconds(5));
+            for (var i = 0; i < dateMatches.Count; i++)
+            {
+                if (!DateOnly.TryParseExact(dateMatches[i].Groups[1].Value, "dd.MM.yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)) continue;
+                if (date.Year != month.Year || date.Month != month.Month) continue;
+
+                var rowStart = dateMatches[i].Index;
+                var rowEnd = i + 1 < dateMatches.Count ? dateMatches[i + 1].Index : html.Length;
+                var rowHtml = html[rowStart..rowEnd];
+
+                var cells = Regex.Matches(rowHtml, "<td[^>]*>(.*?)</td>", RegexOptions.Singleline, TimeSpan.FromSeconds(5))
+                    .Select(m => m.Groups[1].Value).ToList();
+                if (cells.Count < 1) continue;
+                var salyArim = cells[0]; // Sály a ARIM, Laloky a cévy, Roboti bonus — same fixed column order as FindRoboticOperativaCell.
+
+                result[date] = WebUtility.HtmlDecode(StripTags(salyArim)).Trim();
+            }
+            return (IReadOnlyDictionary<DateOnly, string>)result;
+        }, ct);
+
     private readonly record struct OdpoledkyCandidate(string Name, int IdSlouzici);
 
     private readonly record struct OdpoledkyCell(int IdSluzby, string State, IReadOnlyList<OdpoledkyCandidate> Candidates);

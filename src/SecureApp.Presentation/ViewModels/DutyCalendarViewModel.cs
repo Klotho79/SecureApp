@@ -2,6 +2,7 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using SecureApp.Domain.Interfaces.Services;
 using SecureApp.Presentation.Duty;
 
 namespace SecureApp.Presentation.ViewModels;
@@ -15,9 +16,11 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
 {
     private static readonly CultureInfo Czech = new("cs-CZ");
     private readonly DutyCalendarService _service;
+    private readonly IOpicentrumSyncService _opicentrumSync;
     private DutyCalendar? _calendar;
     private DateOnly _month = new(DateTime.Today.Year, DateTime.Today.Month, 1);
     private bool _attached;
+    private IReadOnlyDictionary<DateOnly, string> _realAfternoon = new Dictionary<DateOnly, string>();
 
     [ObservableProperty]
     public partial ObservableCollection<DutyDayItem> Days { get; set; } = [];
@@ -84,9 +87,10 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
         OnPropertyChanged(nameof(NotImportedText));
     }
 
-    public DutyCalendarViewModel(DutyCalendarService service)
+    public DutyCalendarViewModel(DutyCalendarService service, IOpicentrumSyncService opicentrumSync)
     {
         _service = service ?? throw new ArgumentNullException(nameof(service));
+        _opicentrumSync = opicentrumSync ?? throw new ArgumentNullException(nameof(opicentrumSync));
     }
 
     partial void OnStatusErrorMessageChanged(string? value) => HasStatusError = !string.IsNullOrEmpty(value);
@@ -159,6 +163,36 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
         {
             IsLoading = false;
         }
+
+        if (!IsRobot) _ = LoadRealAfternoonAsync();
+    }
+
+    /// <summary>
+    /// Best-effort, read-only (2026-12-10, user's own ask — "odpoledni sluzby se taky nepropisuji do
+    /// apky", confirmed direction: Opicentrum → appka): shows what is actually written on odpoledky.php's
+    /// "Sály a ARIM 13-19 h" column next to each day of the Odpolední směny calendar, purely for
+    /// comparison — never written back (that is <see cref="DutyCalendarService"/>'s own, separate,
+    /// app→Opicentrum mirror for the robot calendar). Silently does nothing on failure (no credentials,
+    /// login failure, page-shape change) — same acceptance as the mirror's own best-effort contract.
+    /// Only the current calendar month has real data (odpoledky.php has no month parameter yet, same gap
+    /// as <see cref="IOpicentrumSyncService.AssignRoboticOperativaAsync"/>); other months simply show nothing.
+    /// </summary>
+    private async Task LoadRealAfternoonAsync()
+    {
+        if (_month.Year != DateTime.Today.Year || _month.Month != DateTime.Today.Month)
+        {
+            if (_realAfternoon.Count > 0) { _realAfternoon = new Dictionary<DateOnly, string>(); Rebuild(); }
+            return;
+        }
+        try
+        {
+            _realAfternoon = await _opicentrumSync.FetchSalyArimAfternoonAsync(_month);
+        }
+        catch
+        {
+            return;
+        }
+        MainThread.BeginInvokeOnMainThread(Rebuild);
     }
 
     private async Task RefreshWorkbookTextAsync()
@@ -186,6 +220,7 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
         }
         _month = target;
         Rebuild();
+        if (!IsRobot) _ = LoadRealAfternoonAsync();
     }
 
     private void Rebuild()
@@ -218,7 +253,7 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
         MonthTitle = _month.ToDateTime(TimeOnly.MinValue).ToString("MMMM yyyy", Czech);
         Days = new ObservableCollection<DutyDayItem>(calendar.Slots
             .Where(s => s.DateValue.Year == _month.Year && s.DateValue.Month == _month.Month)
-            .Select(s => ToItem(s, calendar, IsRobot)));
+            .Select(s => ToItem(s, calendar, IsRobot, realAfternoon: IsRobot ? null : _realAfternoon)));
 
         var pending = calendar.Slots.Where(s => s.State == "pending").Select(s => ToItem(s, calendar, IsRobot, includeMonth: true)).ToList();
         PendingItems = new ObservableCollection<DutyDayItem>(calendar.CanManage ? pending : []);
@@ -228,7 +263,7 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
 
     private static bool IsWeekend(DateOnly date) => date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
 
-    private static DutyDayItem ToItem(DutySlot slot, DutyCalendar calendar, bool showSpecialty, bool includeMonth = false)
+    private static DutyDayItem ToItem(DutySlot slot, DutyCalendar calendar, bool showSpecialty, bool includeMonth = false, IReadOnlyDictionary<DateOnly, string>? realAfternoon = null)
     {
         var date = slot.DateValue;
         var person = slot.Person?.Trim();
@@ -247,6 +282,7 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
             : blocked ? blockedText
             : "volno k zápisu";
         var tone = pending ? "Pending" : !free ? (isMine ? "Mine" : "Taken") : blocked ? "Blocked" : "Free";
+        var realText = realAfternoon is not null && realAfternoon.TryGetValue(date, out var real) ? $"Opicentrum: {real}" : string.Empty;
 
         return new DutyDayItem(
             date, dayText, specialty, status, tone,
@@ -254,7 +290,8 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
             CanRelease: pending && (isMine || manage),
             ReleaseText: isMine ? "Odepsat se" : "Odmítnout",
             CanConfirm: pending && manage,
-            CanEdit: manage);
+            CanEdit: manage,
+            OpicentrumRealText: realText);
     }
 
     public static string Specialty(DateOnly date) => date.DayOfWeek switch
@@ -310,4 +347,8 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
 /// <summary>One day row. <see cref="Tone"/> drives the row colour: Free, Pending, Taken, Mine, Blocked.</summary>
 public sealed record DutyDayItem(
     DateOnly Date, string DayText, string Specialty, string Status, string Tone,
-    bool CanClaim, bool CanRelease, string ReleaseText, bool CanConfirm, bool CanEdit);
+    bool CanClaim, bool CanRelease, string ReleaseText, bool CanConfirm, bool CanEdit,
+    string OpicentrumRealText = "")
+{
+    public bool HasOpicentrumRealText => OpicentrumRealText.Length > 0;
+}
