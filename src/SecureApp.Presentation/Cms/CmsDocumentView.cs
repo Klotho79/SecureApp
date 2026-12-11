@@ -229,18 +229,17 @@ public sealed class CmsDocumentView : ContentView
 
     private double HeadingSize(int level) => BaseFontSize * Zoom * HeadingScale(level);
 
-    // Theme colours mirror Resources/Styles/Colors.xaml (Primary, AccentStrong, Warn*, Info*).
-    private static readonly Color HeadingLight = Color.FromArgb("#0D4E64"), HeadingDark = Color.FromArgb("#7FCBE8");
-    private static readonly Color MarkerLight = Color.FromArgb("#14688A"), MarkerDark = Color.FromArgb("#7FCBE8");
-
-    /// <summary>H1/H2 in the app's serif (Spectral SemiBold) with a section gap above; H3+ stays sans bold.</summary>
+    /// <summary>H1/H2 in the app's serif (Spectral SemiBold) with a section gap above; H3+ stays sans bold.
+    /// Colour follows the Admin's live visual style/palette (ThemeAccentStrong), not a fixed hex, so a
+    /// CMS document re-tints along with every other page when the style is switched (2026-12-11, user's
+    /// own ask: a document must not have its own look independent of the rest of the app). -->
     private View BuildHeading(CmsHeadingBlock h)
     {
         var serif = h.Level <= 2;
         var text = BuildSelectable(h.Id, CmsText.BlockPlainText(h), h.Text, 0, HeadingSize(h.Level), bold: !serif, label =>
         {
             if (serif) label.FontFamily = "SpectralSemibold";
-            label.SetAppThemeColor(Label.TextColorProperty, HeadingLight, HeadingDark);
+            label.SetDynamicResource(Label.TextColorProperty, "ThemeAccentStrong");
         });
         text.Margin = new Thickness(0, h.Level switch { 1 => Unit / 2, 2 => Unit * 2, _ => Unit }, 0, -Unit / 2);
         _headings.Add((h.Level, CmsText.BlockPlainText(h).Trim(), text));
@@ -326,10 +325,11 @@ public sealed class CmsDocumentView : ContentView
             var chip = _sections[i].Chip;
             var label = (Label)chip.Content!;
             var active = i == _activeSection;
-            chip.SetAppThemeColor(Border.BackgroundColorProperty,
-                Color.FromArgb(active ? "#14688A" : "#E3F0F5"), Color.FromArgb(active ? "#7FCBE8" : "#123240"));
-            label.SetAppThemeColor(Label.TextColorProperty,
-                Color.FromArgb(active ? "#FFFFFF" : "#0D4E64"), Color.FromArgb(active ? "#0F1A1F" : "#7FCBE8"));
+            chip.SetDynamicResource(Border.BackgroundColorProperty, active ? "ThemeAccent" : "ThemeAccentSoft");
+            if (active)
+                label.SetAppThemeColor(Label.TextColorProperty, Colors.White, Color.FromArgb("#0D2A33"));
+            else
+                label.SetDynamicResource(Label.TextColorProperty, "ThemeAccentStrong");
             label.FontAttributes = active ? FontAttributes.Bold : FontAttributes.None;
         }
     }
@@ -413,7 +413,7 @@ public sealed class CmsDocumentView : ContentView
                 HorizontalTextAlignment = list.Ordered ? TextAlignment.End : TextAlignment.Center,
                 VerticalOptions = LayoutOptions.Start
             };
-            marker.SetAppThemeColor(Label.TextColorProperty, MarkerLight, MarkerDark);
+            marker.SetDynamicResource(Label.TextColorProperty, "ThemeAccent");
             row.Add(marker, 0);
             row.Add(BuildSelectable(list.Id, plain, list.Items[i], CmsText.ListItemOffset(list, i), size, bold: false), 1);
             layout.Children.Add(row);

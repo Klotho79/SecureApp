@@ -111,13 +111,33 @@ public partial class CmsEditorPage : ContentPage, IQueryAttributable
         {
             using var stream = await FileSystem.OpenAppPackageFileAsync("cms-editor.html");
             using var reader = new StreamReader(stream);
-            Editor.Source = new HtmlWebViewSource { Html = await reader.ReadToEndAsync() };
+            Editor.Source = new HtmlWebViewSource { Html = ApplyThemeAccent(await reader.ReadToEndAsync()) };
         }
         catch (Exception ex)
         {
             SetStatus($"Editor se nepodařilo načíst: {ex.Message}", error: true);
         }
     }
+
+    /// <summary>Overrides cms-editor.html's own hardcoded --acc/--soft CSS variables with the Admin's
+    /// current live visual style/palette accent (2026-12-11, user's own ask: a document being written
+    /// must not have its own look independent of the rest of the app). Appended as a later, unconditional
+    /// &lt;style&gt; rule right before &lt;/head&gt; — CSS cascade order makes it win over both the base
+    /// :root rule above it and the @media(prefers-color-scheme:dark) override, with no change to the
+    /// file's own light/dark background handling. Only the two accent variables are touched; the editor's
+    /// neutral canvas (bg/fg/line/mute) stays the file's own light/dark look, matching how CmsDocumentView
+    /// only re-tints accent-coloured elements too.</summary>
+    private static string ApplyThemeAccent(string html)
+    {
+        if (Application.Current is not { } app) return html;
+        var accent = app.Resources.TryGetValue("ThemeAccent", out var a) && a is Color ac ? ac : Color.FromArgb("#2563eb");
+        var soft = app.Resources.TryGetValue("ThemeAccentSoft", out var s) && s is Color sc ? sc : Color.FromArgb("#eff4ff");
+        var overrideStyle = $"<style>:root{{--acc:{ToHex(accent)};--soft:{ToHex(soft)}}}</style>";
+        return html.Replace("</head>", overrideStyle + "</head>");
+    }
+
+    private static string ToHex(Color c) =>
+        $"#{(byte)Math.Round(c.Red * 255):X2}{(byte)Math.Round(c.Green * 255):X2}{(byte)Math.Round(c.Blue * 255):X2}";
 
     private async void OnEditorNavigated(object? sender, WebNavigatedEventArgs e)
     {

@@ -16,7 +16,7 @@
             <Entry Placeholder="Nadpis (např. Výpadek léku XY)" Text="{Binding TitleText}" MaxLength="120" />
             <Editor Placeholder="Text oznámení" Text="{Binding BodyText}" AutoSize="TextChanges" MinimumHeightRequest="140" MaxLength="4000" />
 
-            <Label Text="Zařadit do" FontSize="10.5" TextColor="Gray" />
+            <Label Text="Zařadit do" Style="{StaticResource SectionHeader}" />
             <Picker ItemsSource="{Binding SectionChoices}" SelectedIndex="{Binding SectionIndex}" />
 
             <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
@@ -29,7 +29,7 @@
                 <Label Grid.Column="1" Text="Má platnost — po jejím skončení zmizí z aktuálních, ale dá se dohledat (hledáním nebo „I prošlá“)" FontSize="11" LineBreakMode="WordWrap" VerticalOptions="Center" />
             </Grid>
             <VerticalStackLayout Spacing="6" IsVisible="{Binding HasExpiry}">
-                <Label Text="Platí do (včetně tohoto dne)" FontSize="10.5" TextColor="Gray" />
+                <Label Text="Platí do (včetně tohoto dne)" Style="{StaticResource SectionHeader}" />
                 <DatePicker Date="{Binding ExpiryDate}" MinimumDate="{x:Static vm:NoticeEditViewModel.MinExpiryDate}" />
                 <FlexLayout Wrap="Wrap">
                     <Button Text="1 den" Style="{StaticResource SubTabButton}" Command="{Binding SetValidityCommand}" CommandParameter="1" />

@@ -127,7 +127,7 @@
               BackgroundColor="{AppThemeBinding Light={StaticResource White}, Dark={StaticResource Gray950}}">
             <ScrollView>
                 <VerticalStackLayout Spacing="8">
-                    <Label Text="Skill" FontSize="16" FontAttributes="Bold" />
+                    <Label Text="Skill" Style="{StaticResource PageTitle}" />
                     <Label Text="Skill je pojmenovaná sada pokynů pro AI. Vyberete ho v chatu a AI se jím řídí u každé zprávy." FontSize="10" TextColor="Gray" LineBreakMode="WordWrap" />
                     <Entry Text="{Binding EditSkillName}" Placeholder="Název (např. Shrnutí dokumentu)" FontSize="13" />
                     <Editor Text="{Binding EditSkillInstructions}" Placeholder="Pokyny pro AI: co má dělat, jak má odpovídat, co nemá…" AutoSize="TextChanges" MinimumHeightRequest="140" FontSize="12" />

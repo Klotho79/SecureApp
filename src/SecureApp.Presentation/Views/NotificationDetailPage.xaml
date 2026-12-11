@@ -14,7 +14,7 @@
             <controls:DelayedActivityIndicator IsBusy="{Binding IsLoading}" HorizontalOptions="Center" />
             <Label Text="{Binding ErrorMessage}" IsVisible="{Binding HasErrorMessage}" TextColor="{AppThemeBinding Light={StaticResource Danger}, Dark={StaticResource DangerDark}}" LineBreakMode="WordWrap" />
 
-            <Label Text="{Binding Title}" Style="{StaticResource PageTitle}" FontSize="17" />
+            <Label Text="{Binding Title}" Style="{StaticResource PageTitle}" />
 
             <HorizontalStackLayout Spacing="8">
                 <Border Style="{StaticResource Chip}" Margin="0" Padding="10,4">

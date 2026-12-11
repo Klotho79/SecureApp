@@ -68,7 +68,7 @@
 
                     <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
                         <Button Grid.Column="0" Text="‹" Style="{StaticResource SecondaryButton}" Padding="16,0" Command="{Binding PreviousMonthCommand}" />
-                        <Label Grid.Column="1" Text="{Binding MonthTitle}" FontSize="17" FontAttributes="Bold" HorizontalTextAlignment="Center" VerticalOptions="Center" />
+                        <Label Grid.Column="1" Text="{Binding MonthTitle}" FontSize="11" FontAttributes="Bold" HorizontalTextAlignment="Center" VerticalOptions="Center" />
                         <Button Grid.Column="2" Text="›" Style="{StaticResource SecondaryButton}" Padding="16,0" Command="{Binding NextMonthCommand}" />
                     </Grid>
 

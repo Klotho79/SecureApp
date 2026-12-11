@@ -32,7 +32,7 @@
                     </Grid>
                     <Label Text="{Binding EncryptionHint}" FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
 
-                    <Label Text="Kdo se chatu zúčastní" FontAttributes="Bold" Margin="0,8,0,0" />
+                    <Label Text="Kdo se chatu zúčastní" Style="{StaticResource SectionHeader}" />
                     <Label Text="{Binding SelectionSummary}" FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
 
                     <!-- Encrypted: the relay's member directory. -->

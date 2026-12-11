@@ -37,7 +37,7 @@
             <!-- Log in with an account that already exists on the relay (2026-11-21): e-mail + the password
                  used for "Zálohovat identitu" — restores the same identity here and activates this PC. -->
             <VerticalStackLayout Spacing="10" IsVisible="{Binding IsLoggingInToExistingAccount}">
-                <Label Text="Přihlášení existujícím účtem" FontAttributes="Bold" FontSize="11" />
+                <Label Text="Přihlášení existujícím účtem" Style="{StaticResource SectionHeader}" />
                 <Label Text="Zadejte e-mail a heslo, které jste použili při zálohování identity (Nastavení → Zálohovat identitu) na jiném zařízení. Tento PC pak bude patřit stejnému účtu." FontSize="10.5" TextColor="Gray" />
                 <Entry Placeholder="E-mail" Keyboard="Email" Text="{Binding ExistingAccountEmailText}" />
                 <Entry Placeholder="Heslo účtu" IsPassword="True" Text="{Binding ExistingAccountPasswordText}" />
@@ -48,13 +48,13 @@
 
             <!-- New-profile creation (2026-10-05). -->
             <VerticalStackLayout Spacing="10" IsVisible="{Binding IsCreatingNewProfile}">
-                <Label Text="Registrace" FontAttributes="Bold" FontSize="11" />
+                <Label Text="Registrace" Style="{StaticResource SectionHeader}" />
                 <Entry Placeholder="Máte pozvánku? Vložte odkaz (Ctrl+V)" Text="{Binding InviteLinkText}" />
                 <Label Text="{Binding InviteInfoText}" IsVisible="{Binding HasInviteInfo}" FontSize="10.5" TextColor="{DynamicResource ThemeAccentStrong}" />
                 <Entry Placeholder="Jméno" Text="{Binding NewFirstNameText}" />
                 <Entry Placeholder="Příjmení" Text="{Binding NewLastNameText}" />
                 <Entry Placeholder="E-mail" Keyboard="Email" Text="{Binding NewEmailText}" />
-                <Label Text="Heslo" FontAttributes="Bold" FontSize="11" />
+                <Label Text="Heslo" Style="{StaticResource SectionHeader}" />
                 <Entry Placeholder="Heslo účtu (min. 8 znaků)" IsPassword="True" Text="{Binding NewPasswordText}" />
                 <Entry Placeholder="Heslo účtu znovu" IsPassword="True" Text="{Binding NewPasswordConfirmText}" />
                 <Label Text="Tímhle heslem se na jiném zařízení přihlásíte do stejného účtu — zálohu účtu pak appka udělá sama." FontSize="10.5" TextColor="Gray" />

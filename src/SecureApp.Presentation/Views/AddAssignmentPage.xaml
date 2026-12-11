@@ -11,7 +11,7 @@
     <ScrollView>
         <VerticalStackLayout Padding="20" Spacing="10">
 
-            <Label Text="{Binding DateText}" Style="{StaticResource PageTitle}" FontSize="15" />
+            <Label Text="{Binding DateText}" Style="{StaticResource PageTitle}" />
             <Label Text="{Binding ErrorMessage}" IsVisible="{Binding HasErrorMessage}" TextColor="{AppThemeBinding Light={StaticResource Danger}, Dark={StaticResource DangerDark}}" LineBreakMode="WordWrap" />
 
             <!-- Viewer (2026-09-21, user's own rule: "viewer nemuze menit pracovni zarazeni, muze psat
@@ -37,7 +37,7 @@
                 </VerticalStackLayout>
             </Grid>
 
-            <Label Text="Pracoviště" FontAttributes="Bold" Margin="0,8,0,0" />
+            <Label Text="Pracoviště" Style="{StaticResource SectionHeader}" />
             <Entry Text="{Binding WorkplaceName}" Placeholder="Nepovinné, např. Operační sál 7" IsEnabled="{Binding CanEditAssignment}" />
 
             <FlexLayout IsVisible="{Binding HasWorkplaceSuggestions}" IsEnabled="{Binding CanEditAssignment}" BindableLayout.ItemsSource="{Binding WorkplaceSuggestions}" Wrap="Wrap" Direction="Row" JustifyContent="Start" AlignItems="Start">
@@ -53,7 +53,7 @@
                 </BindableLayout.ItemTemplate>
             </FlexLayout>
 
-            <Label Text="Poznámka" FontAttributes="Bold" Margin="0,8,0,0" />
+            <Label Text="Poznámka" Style="{StaticResource SectionHeader}" />
             <Editor Text="{Binding Note}" Placeholder="Nepovinné" HeightRequest="70" />
 
             <Label Text="Jako Viewer můžete jen doplnit poznámku — typ, čas a pracoviště nastavuje ten, kdo je za směnu zodpovědný." FontSize="9.5" TextColor="Gray" IsVisible="{Binding IsReadOnlyForViewer}" />

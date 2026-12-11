@@ -234,7 +234,7 @@
                                 <Path  Data="M7,13C8.66,13 10,11.66 10,10C10,8.34 8.66,7 7,7C5.34,7 4,8.34 4,10C4,11.66 5.34,13 7,13ZM19,7H11V14H3V5H1V20H3V17H21V20H23V11C23,8.79 21.21,7 19,7Z" Fill="{DynamicResource ThemeAccentStrong}" Aspect="Uniform" WidthRequest="28" HeightRequest="28" HorizontalOptions="Center" VerticalOptions="Center" />
                             </Border>
                             <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
-                                <Label Text="Stav mého sálu" FontSize="14" FontAttributes="Bold" />
+                                <Label Text="Stav mého sálu" Style="{StaticResource SectionHeader}" Margin="0" />
                                 <Label Text="{Binding TodaySummaryText}" FontSize="10.5" LineBreakMode="TailTruncation" TextColor="{DynamicResource ThemeAccentStrong}" />
                             </VerticalStackLayout>
                             <Button Grid.Column="2" Text="›" Style="{StaticResource PillButton}" FontSize="18" Padding="8,0" MinimumHeightRequest="38" MinimumWidthRequest="0" Clicked="OnRoomStatusClicked" SemanticProperties.Hint="Otevřít tabuli sálů" />
@@ -256,7 +256,7 @@
                     </VerticalStackLayout>
                 </Border>
 
-                <Label Text="Pracovní zkratky" FontSize="14" FontAttributes="Bold" Margin="2,2,0,0" />
+                <Label Text="Pracovní zkratky" Style="{StaticResource SectionHeader}" Margin="2,2,0,0" />
                 <VerticalStackLayout Spacing="7">
                     <Border Style="{StaticResource CardBorder}" Margin="0" Padding="11,10" IsVisible="{Binding CanSeeOpicentrumBoard}">
                         <Border.GestureRecognizers><TapGestureRecognizer Tapped="OnOpicentrumBoardClicked" /></Border.GestureRecognizers>

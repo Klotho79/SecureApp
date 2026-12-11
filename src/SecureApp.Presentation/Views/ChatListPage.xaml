@@ -162,7 +162,7 @@
         <Grid Grid.Column="1" x:Name="DetailPane" Padding="1,0,0,0" IsVisible="False">
             <ContentView x:Name="ThreadHost" IsVisible="False" />
             <VerticalStackLayout x:Name="EmptyDetailState" HorizontalOptions="Center" VerticalOptions="Center" Spacing="6">
-                <Label Text="Vyberte chat" FontFamily="SpectralSemibold" FontSize="13.5" HorizontalOptions="Center" />
+                <Label Text="Vyberte chat" Style="{StaticResource SectionHeader}" Margin="0" HorizontalOptions="Center" />
                 <Label Text="Vyberte konverzaci ze seznamu a začněte číst." FontSize="10.5" TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}" HorizontalOptions="Center" />
             </VerticalStackLayout>
         </Grid>

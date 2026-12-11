@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.1.68",
+    "code": 174,
+    "date": "11. 12. 2026",
+    "items": [
+      "Sjednocený vzhled: popisky polí a nadpisy v Nastavení, Nástěnce, Knihovně, Kontaktech a dalších oknech používají jednotný styl písma místo ručního tučného písma.",
+      "Dokumenty v Redakci (editor i čtečka) teď přebírají barvy zvoleného vizuálního stylu (jen Admin).",
+      "Měsíc v Rozpisu služeb má stejnou velikost jako v Rozpisu pracovišť."
+    ]
+  },
+  {
     "version": "0.1.67",
     "code": 173,
     "date": "10. 12. 2026",
