@@ -1,5 +1,25 @@
 # AI Handoff
 
+## Release 0.1.68 (174), 2026-12-11
+
+- Released on the user's "vydej": commit `02e09cc` on `main` (also branch `design/unify-page-styles`), pushed to `pi` and `github`. Client-only, no relay redeploy.
+- APK 45,040,126 B (1,726 entries, arm64 only, signer unchanged `6e753928…27c`, versionCode 174); Windows zip 67,887,191 B (213 entries, baked `0.1.68.174`). Both built in a clean worktree `C:\wt\r68`; SHA-256 round-trip against `/download/android` and `/download/windows` matched; `/download/*/version` = 174 / 0.1.68.
+- Not verified: phone install (S9+ Play Protect check not run), visual result on a device. Next code: 175.
+
+## Unified page styles (2026-12-11, shipped in 0.1.68)
+
+User asked (via Claude -> `codex exec` bridge to ChatGPT): one style system for all pages, consistent headings/weights, Redakce documents follow the style, style switching never crashes. Page-by-page audit of all views:
+
+- Field captions / section labels using ad hoc `FontAttributes="Bold"` or per-page `FontSize` overrides now use `SectionHeader` / `PageTitle`: AddAssignment, NotificationDetail, HomeAi, AddContact, ProfileLogin, ChatList, NewConversation, Library, NoticeEdit, SettingsPage (account, Vzhled, Design & Layout, invite captions), NotificationsPage ("Stav mého sálu", "Pracovní zkratky").
+- `DutyCalendarPage` month label 17 -> 11 to match `WorkplacePage` navigator.
+- Redakce follows the Admin style (user decision "Ano, mají sledovat styl"): `CmsDocumentView.cs` headings/list markers/chips use `SetDynamicResource` on `ThemeAccent*`; `CmsEditorPage.xaml.cs` injects `--acc/--soft` from `ThemeAccent/ThemeAccentSoft` into the editor HTML. Callout (warn/info) colours stay semantic/invariant.
+- Deliberately left alone: table column headers (Opicentrum), switch-row labels, expand/collapse disclosure labels, severity/semantic colours, chat typography.
+- Build: Windows Debug 0 errors (only the 2 old SkiaSharp CS0618 warnings); app launches and stays responsive. Visual result not eyeballed on a device.
+- Style-switch stress test (Windows Debug, live UI Automation as Admin): cycled Výchozí/A/B/C/D nine times in Settings -> Vzhled, then visited every tab (Nástěnka, Chaty, Soubory, Kontakty, Redakce, Logbook, Nastavení) under D; no crash or hang, preset restored to Výchozí. No Redakce document was opened during this test.
+- Remaining audit: every XAML view, the Redakce controls and AppShell were reviewed; nothing else needed changes.
+- ChatGPT/Codex review of the diff (2026-12-11, via `codex exec`): no blocking bug. Notes: (1) the editor reads the accent once when the page opens, so a style switched while the editor is open applies on next open (style is only switchable in Settings, so accepted); `</head>` injection is fine because `cms-editor.html` is our own file; (2) do NOT add a token for switch-row labels or disclosure toggles; (3) worth eyeballing `DutyCalendarPage` month label (17 -> 11, matched to `WorkplacePage`) at narrow width / larger font, and dense forms where `SectionHeader` replaced plain Bold. Active chip text stays fixed white/dark; check contrast across palettes on device.
+- Open for ChatGPT: review whether switch-row labels and disclosure toggles should also get a shared style token.
+
 **Updated:** 2026-12-08  
 **Task:** Medical Teal preset and Cockpit dashboard rework, released as 0.1.63 (169).
 
