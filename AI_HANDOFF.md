@@ -2,7 +2,7 @@
 
 ## Release 0.1.69 (175), 2026-12-13
 
-Bundles the three items below (Opicentrum duty sync, Positions board cell shrink, Settings color-picker collapse). Client-only — no relay code touched, no relay redeploy. Built in a fresh worktree per the established recipe ([[release-artifact-paths]] in memory); see this entry's own end for the actual build/upload numbers once run.
+Bundles the three items below (Opicentrum duty sync, Positions board cell shrink, Settings color-picker collapse). Client-only — no relay code touched, no relay redeploy. Commit `fff033e` on `main` (also branch `design/unify-page-styles`), pushed to `pi` and `github`. Built in fresh worktree `C:\wt\r69`: APK 45,048,318 B (versionCode 175/versionName 0.1.69, signer unchanged `6e75392845b5a2916b906cae647b5e053867a42fb6ff4f494329ebf20341b27c`, `native-code: 'arm64-v8a'` only), Windows zip 67,892,753 B (213 entries, baked version `0.1.69.175` confirmed in the resizetizer manifest). Uploaded via `relay\ops\upload-release.ps1`; SHA-256 round-tripped both files against `/download/android` and `/download/windows` — both matched. **S9+ verified live:** `adb install -r` of the signed Release APK — Play Protect `VERIFY ... ALLOW`, `versionCode=175`/`versionName=0.1.69` on-device, `firstInstallTime` unchanged (no vault wipe), app launched via monkey and stayed running (pid alive after 4s). Next code: 176.
 
 ## New: Positions board day cells shrunk further (2026-12-13, user's own ask)
 
