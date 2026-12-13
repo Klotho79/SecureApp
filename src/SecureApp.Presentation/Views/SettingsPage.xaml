@@ -299,28 +299,17 @@
                     </VerticalStackLayout>
                 </Border>
 
-                <!-- Barvy typů rozpisu — per-device, applies on valid hex, no separate save. Moved
-                     here from Systém/Rozpis (2026-10-12, user's own ask: "v nastaveni v systemu je
-                     barva rozpisu, patri do uzivatele vzhled" — a per-device appearance setting
-                     belongs under Vzhled, not Systém). -->
+                <!-- Barvy typů rozpisu — per-device, applies on valid hex, no separate save. Moved off this
+                     tab onto its own page (2026-12-13, user: "obecně toto nastavení zeštíhli") — listing every
+                     AssignmentType inline here made the Vzhled tab long; a button opens AssignmentColorsPage instead. -->
                 <Border Style="{StaticResource CardBorder}">
-                    <VerticalStackLayout Spacing="8">
-                        <Label Text="Barvy typů rozpisu" Style="{StaticResource SectionHeader}" Margin="0" />
-                        <Label Text="Barva každého typu (Práce, Dovolená, ...) na Rozpisu — jen na tomto zařízení." FontSize="9.5" TextColor="Gray" />
-
-                        <VerticalStackLayout Spacing="10" BindableLayout.ItemsSource="{Binding WorkplaceColorItems}">
-                            <BindableLayout.ItemTemplate>
-                                <DataTemplate x:DataType="vm:AssignmentColorSettingItem">
-                                    <Grid ColumnDefinitions="28,*,90,Auto" ColumnSpacing="8">
-                                        <BoxView Grid.Column="0" CornerRadius="6" WidthRequest="24" HeightRequest="24" Color="{Binding Preview}" VerticalOptions="Center" />
-                                        <Label Grid.Column="1" Text="{Binding Label}" FontSize="11" VerticalOptions="Center" />
-                                        <Entry Grid.Column="2" Text="{Binding HexInput}" FontSize="10.5" Placeholder="#RRGGBB" />
-                                        <Button Grid.Column="3" Text="↺" Style="{StaticResource SecondaryButton}" WidthRequest="40" Padding="0" Command="{Binding ResetCommand}" IsEnabled="{Binding IsCustomized}" />
-                                    </Grid>
-                                </DataTemplate>
-                            </BindableLayout.ItemTemplate>
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
+                            <Label Text="Barvy typů rozpisu" Style="{StaticResource SectionHeader}" Margin="0" />
+                            <Label Text="Barva každého typu (Práce, Dovolená, ...) na Rozpisu — jen na tomto zařízení." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
                         </VerticalStackLayout>
-                    </VerticalStackLayout>
+                        <Button Grid.Column="1" Text="Upravit" Style="{StaticResource SecondaryButton}" VerticalOptions="Center" Clicked="OnAssignmentColorsClicked" />
+                    </Grid>
                 </Border>
 
                 <!-- Chat (2026-09-26) — message font size + own-bubble colour, applied live. -->

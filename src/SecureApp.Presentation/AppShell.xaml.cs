@@ -157,6 +157,8 @@ public partial class AppShell : Shell
 		Routing.RegisterRoute(nameof(OpicentrumStaffingPage), typeof(OpicentrumStaffingPage));
 		// Admin's private home-AI chat (2026-11-10) — opened from Settings → Admin → AI.
 		Routing.RegisterRoute(nameof(HomeAiPage), typeof(HomeAiPage));
+		// Barvy typů rozpisu (2026-12-13) — opened from Settings → Vzhled, moved off the main tab onto its own page.
+		Routing.RegisterRoute(nameof(AssignmentColorsPage), typeof(AssignmentColorsPage));
 
 		// Smart Search (2026-09-20, Phase 4 — see NOTIFICATION_HUB_SPEC.md) — reached via the 🔍
 		// button on NotificationsPage; global, not tied to any one tab, so a plain pushed route

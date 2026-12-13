@@ -158,7 +158,11 @@ internal sealed class PositionsLayout : IBoardRowsLayout
     private const int NameMaxLines = 2;
     /// <summary>Widest a day column gets; the real width follows the longest text shown in the cells, so short names do not sit in a wide empty cell.</summary>
     public const float MaxColWidth = 140;
-    private const float MinColWidth = 56;
+    // Lowered from 56 (2026-12-13, user: "zmenši ty buňky aby byly max velké jako nejdelší jméno") — the
+    // old floor still padded a column of short names/codes out to 56 even though ComputeNameWidth-style
+    // content math below never needs more than content + insets; this floor now only guards against a
+    // column with literally no content (colWidth = 0 + insets would look broken), not against short content.
+    private const float MinColWidth = 32;
     public const float Gap = BoardLayerView.Gap;
     public const float HeaderHeight = 20;
     public const float RowsTop = HeaderHeight + Gap;

@@ -236,7 +236,7 @@ public sealed class CmsDocumentView : ContentView
     private View BuildHeading(CmsHeadingBlock h)
     {
         var serif = h.Level <= 2;
-        var text = BuildSelectable(h.Id, CmsText.BlockPlainText(h), h.Text, 0, HeadingSize(h.Level), bold: !serif, label =>
+        var text = BuildSelectable(h.Id, CmsText.BlockPlainText(h), h.Text, 0, HeadingSize(h.Level), bold: true, label =>
         {
             if (serif) label.FontFamily = "SpectralSemibold";
             label.SetDynamicResource(Label.TextColorProperty, "ThemeAccentStrong");

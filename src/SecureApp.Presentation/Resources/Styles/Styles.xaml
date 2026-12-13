@@ -185,6 +185,7 @@
     <Style x:Key="SectionHeader" TargetType="Label">
         <Setter Property="FontFamily" Value="{DynamicResource ThemeHeadingFont}" />
         <Setter Property="FontSize" Value="13.5" />
+        <Setter Property="FontAttributes" Value="Bold" />
         <Setter Property="Margin" Value="0,20,0,4" />
     </Style>
 
@@ -194,6 +195,7 @@
     <Style x:Key="PageTitle" TargetType="Label">
         <Setter Property="FontFamily" Value="{DynamicResource ThemeHeadingFont}" />
         <Setter Property="FontSize" Value="20" />
+        <Setter Property="FontAttributes" Value="Bold" />
         <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MidnightBlue}, Dark={StaticResource White}}" />
     </Style>
 

@@ -170,4 +170,18 @@ public interface IOpicentrumSyncService
     /// outside the fetched month simply will not be a key in the result.
     /// </summary>
     Task<IReadOnlyDictionary<DateOnly, string>> FetchSalyArimAfternoonAsync(DateOnly month, CancellationToken ct = default);
+
+    /// <summary>
+    /// Writes a confirmed day from the app's own "Odpolední směny" duty calendar
+    /// (<c>DutyCalendarService</c>, calendar id "afternoon") onto odpoledky.php's "Sály a ARIM 13-19 h"
+    /// column — the other direction of the existing <see cref="FetchSalyArimAfternoonAsync"/> read, added
+    /// 2026-12-13 on the user's own ask so a shift claimed/assigned in the app also lands on the real
+    /// hospital schedule, not just the robot-calendar column <see cref="AssignRoboticOperativaAsync"/>
+    /// already mirrors. Same write mechanism, same candidate-picker/<c>priraditodpoledku</c> action, same
+    /// fuzzy name match, and the same add-only, best-effort contract as
+    /// <see cref="AssignRoboticOperativaAsync"/> — see that method's remarks for the shared rationale
+    /// (self-claiming would write the wrong person; clearing an already-occupied cell is a deliberately
+    /// unbuilt follow-up; current month only).
+    /// </summary>
+    Task<OpicentrumAfternoonAssignResult> AssignSalyArimAfternoonAsync(DateOnly date, string personName, CancellationToken ct = default);
 }

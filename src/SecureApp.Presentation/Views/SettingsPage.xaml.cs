@@ -1,3 +1,4 @@
+using SecureApp.Presentation.Infrastructure;
 using SecureApp.Presentation.ViewModels;
 
 namespace SecureApp.Presentation.Views;
@@ -121,6 +122,9 @@ public partial class SettingsPage : ContentPage
         if (sender is BindableObject { BindingContext: RemovedMemberItem item })
             _viewModel.ForgetRemovedMemberCommand.Execute(item);
     }
+
+    private async void OnAssignmentColorsClicked(object? sender, EventArgs e)
+        => await ShellNavigation.GoToAsync(nameof(AssignmentColorsPage));
 
     protected override void OnDisappearing()
     {

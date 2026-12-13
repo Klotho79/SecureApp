@@ -275,6 +275,8 @@ public static class MauiProgram
 		builder.Services.AddTransient<DocumentViewerPage>();
 		builder.Services.AddTransient<SettingsViewModel>();
 		builder.Services.AddTransient<SettingsPage>();
+		builder.Services.AddTransient<AssignmentColorsViewModel>();
+		builder.Services.AddTransient<SecureApp.Presentation.Views.AssignmentColorsPage>();
 
 		// Milestone 5 (E2EE Chat) UI.
 		builder.Services.AddTransient<ChatListViewModel>();

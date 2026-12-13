@@ -951,7 +951,14 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
     /// <see cref="OpicentrumAfternoonAssignStatus.DateNotFound"/> rather than guessing a URL shape that
     /// might silently mis-save under today's month instead of failing loudly.
     /// </remarks>
-    public async Task<OpicentrumAfternoonAssignResult> AssignRoboticOperativaAsync(DateOnly date, string personName, CancellationToken ct = default)
+    public Task<OpicentrumAfternoonAssignResult> AssignRoboticOperativaAsync(DateOnly date, string personName, CancellationToken ct = default)
+        => AssignOdpoledkyAsync(date, personName, columnIndex: 2, ct);
+
+    /// <inheritdoc cref="IOpicentrumSyncService.AssignSalyArimAfternoonAsync"/>
+    public Task<OpicentrumAfternoonAssignResult> AssignSalyArimAfternoonAsync(DateOnly date, string personName, CancellationToken ct = default)
+        => AssignOdpoledkyAsync(date, personName, columnIndex: 0, ct);
+
+    private async Task<OpicentrumAfternoonAssignResult> AssignOdpoledkyAsync(DateOnly date, string personName, int columnIndex, CancellationToken ct)
     {
         var usernameBytes = await _vault.RetrieveSecretAsync(OpicentrumVaultKeys.Username, ct);
         var passwordBytes = await _vault.RetrieveSecretAsync(OpicentrumVaultKeys.Password, ct);
@@ -967,7 +974,7 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
                 return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.LoginFailed, "Přihlášení do Opicentra se nezdařilo.");
 
             var html = await http.GetStringAsync("odpoledky.php?akce=ukazodpoledky", ct);
-            var cell = FindRoboticOperativaCell(html, date);
+            var cell = FindOdpoledkyCell(html, date, columnIndex);
             if (cell is null)
                 return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.DateNotFound, $"{date:dd.MM.yyyy} nebyl na odpoledky.php nalezen (jiný měsíc?).");
 
@@ -982,7 +989,7 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
 
             // Confirm by re-fetching, same discipline as MoveRosterPersonAsync/PushNoteAsync — a 200 proves nothing on its own.
             var confirmHtml = await http.GetStringAsync("odpoledky.php?akce=ukazodpoledky", ct);
-            var confirmCell = FindRoboticOperativaCell(confirmHtml, date);
+            var confirmCell = FindOdpoledkyCell(confirmHtml, date, columnIndex);
             return confirmCell is { State: var state } && OpicentrumParsing.NamesMatch(state, personName)
                 ? new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.Success, null)
                 : new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.NotConfirmed, "Požadavek byl odeslán, ale změna se na webu neprojevila — zkontrolujte to prosím ručně.");
@@ -1017,7 +1024,7 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
                 var cells = Regex.Matches(rowHtml, "<td[^>]*>(.*?)</td>", RegexOptions.Singleline, TimeSpan.FromSeconds(5))
                     .Select(m => m.Groups[1].Value).ToList();
                 if (cells.Count < 1) continue;
-                var salyArim = cells[0]; // Sály a ARIM, Laloky a cévy, Roboti bonus — same fixed column order as FindRoboticOperativaCell.
+                var salyArim = cells[0]; // Sály a ARIM, Laloky a cévy, Roboti bonus — same fixed column order as FindOdpoledkyCell.
 
                 result[date] = WebUtility.HtmlDecode(StripTags(salyArim)).Trim();
             }
@@ -1028,7 +1035,8 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
 
     private readonly record struct OdpoledkyCell(int IdSluzby, string State, IReadOnlyList<OdpoledkyCandidate> Candidates);
 
-    private static OdpoledkyCell? FindRoboticOperativaCell(string html, DateOnly date)
+    /// <summary>Row/cell lookup shared by <see cref="AssignOdpoledkyAsync"/>, for any of the three fixed odpoledky.php columns (0 = Sály a ARIM, 1 = Laloky a cévy, 2 = Roboti bonus).</summary>
+    private static OdpoledkyCell? FindOdpoledkyCell(string html, DateOnly date, int columnIndex)
     {
         var label = date.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
         var dateIdx = html.IndexOf($"<b>{label}</b>", StringComparison.Ordinal);
@@ -1040,17 +1048,17 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
 
         var cells = Regex.Matches(rowHtml, "<td[^>]*>(.*?)</td>", RegexOptions.Singleline, TimeSpan.FromSeconds(5))
             .Select(m => m.Groups[1].Value).ToList();
-        if (cells.Count < 3) return null;
-        var roboti = cells[2]; // Sály a ARIM, Laloky a cévy, Roboti bonus — in that fixed column order.
+        if (cells.Count <= columnIndex) return null;
+        var cell = cells[columnIndex]; // Sály a ARIM, Laloky a cévy, Roboti bonus — in that fixed column order.
 
-        var idMatch = Regex.Match(roboti, "akce=obsaditodpoledku&idsluzby=(\\d+)", RegexOptions.None, TimeSpan.FromSeconds(5));
+        var idMatch = Regex.Match(cell, "akce=obsaditodpoledku&idsluzby=(\\d+)", RegexOptions.None, TimeSpan.FromSeconds(5));
         if (!idMatch.Success) return null;
         var idSluzby = int.Parse(idMatch.Groups[1].Value, CultureInfo.InvariantCulture);
 
-        var state = WebUtility.HtmlDecode(StripTags(roboti)).Trim();
+        var state = WebUtility.HtmlDecode(StripTags(cell)).Trim();
 
         var candidates = new List<OdpoledkyCandidate>();
-        foreach (Match m in Regex.Matches(roboti, "akce=priraditodpoledku&idsluzby=\\d+&idslouzici=(\\d+)\"[^>]*>([^<]*)<", RegexOptions.None, TimeSpan.FromSeconds(5)))
+        foreach (Match m in Regex.Matches(cell, "akce=priraditodpoledku&idsluzby=\\d+&idslouzici=(\\d+)\"[^>]*>([^<]*)<", RegexOptions.None, TimeSpan.FromSeconds(5)))
         {
             var name = WebUtility.HtmlDecode(m.Groups[2].Value).Trim();
             if (name.Length > 0 && name.Any(char.IsLetter))

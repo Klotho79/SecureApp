@@ -337,7 +337,6 @@ public sealed partial class SettingsViewModel : ObservableObject
         AdminSecretInputText = string.Empty;
         CanUseAdminControls = true;
         HasNoSharedLibraryKey = true;
-        WorkplaceColorItems = [];
         InitializeUpdatesSection();
         InitializeLocalAiTranslationSection();
     }
@@ -462,7 +461,6 @@ public sealed partial class SettingsViewModel : ObservableObject
         ConnectionStatusText = IsConnected ? "Připojeno" : "Odpojeno";
 
         await LoadOpicentrumStateAsync();
-        LoadWorkplaceColorsState();
         await LoadPiccStateAsync();
 
         // Resume polling an activation request that was still pending the last time this device

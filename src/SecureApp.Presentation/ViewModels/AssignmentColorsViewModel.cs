@@ -8,24 +8,21 @@ using SecureApp.Presentation.Workplace;
 namespace SecureApp.Presentation.ViewModels;
 
 /// <summary>
-/// Workplace/Rozpis type colors (2026-09-21, user's own ask alongside the collapsible legend on
-/// <c>WorkplacePage</c>: "uživ nastavení barev" — one full color per <see cref="AssignmentType"/>,
-/// per-device only, same as the tab-visibility toggles above rather than relay-synced). Storage and
-/// the default palette live in <c>AssignmentColorCatalog</c>, not here — this file is just the Settings
-/// UI over it. Split into its own partial file, same precedent as <c>SettingsViewModel.Opicentrum.cs</c>.
+/// Settings → Vzhled → "Barvy typů rozpisu" (2026-09-21, user's own ask alongside the collapsible legend
+/// on <c>WorkplacePage</c>: "uživ nastavení barev" — one full color per <see cref="AssignmentType"/>,
+/// per-device only, same as the tab-visibility toggles above rather than relay-synced). Moved onto its
+/// own page behind a button (2026-12-13, user: "obecně toto nastavení zeštíhli") — it used to list every
+/// type inline on the main Vzhled tab, which got long with more types. Storage and the default palette
+/// still live in <c>AssignmentColorCatalog</c>; this is just the UI over it.
 /// </summary>
-public sealed partial class SettingsViewModel
+public sealed partial class AssignmentColorsViewModel : ObservableObject
 {
-    [ObservableProperty]
-    public partial ObservableCollection<AssignmentColorSettingItem> WorkplaceColorItems { get; set; }
-
-    private void LoadWorkplaceColorsState() =>
-        WorkplaceColorItems = new ObservableCollection<AssignmentColorSettingItem>(
-            AssignmentTypeCatalog.All.Select(type => new AssignmentColorSettingItem(type)));
+    public ObservableCollection<AssignmentColorSettingItem> Items { get; } =
+        new(AssignmentTypeCatalog.All.Select(type => new AssignmentColorSettingItem(type)));
 }
 
 /// <summary>
-/// One row on the Settings "Barvy typů rozpisu" card — a live hex-entry + swatch + reset, applying
+/// One row on the "Barvy typů rozpisu" page — a live hex-entry + swatch + reset, applying
 /// immediately on every valid hex typed (no separate Save button, matching this card's own "projeví se
 /// hned" convention already used by the tab-visibility toggles above it). A small <c>ObservableObject</c>
 /// rather than a plain record for the same reason <c>LogbookStatGroupItem</c> is (see its own remarks) —
