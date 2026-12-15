@@ -1,5 +1,11 @@
 # AI Handoff
 
+## Release 0.1.70 (176), 2026-12-15
+
+Bundles the two items below (Robotická operativa end time / "proběhla" / report, Odpolední směny taken-on-Opicentrum display) plus 0.1.69's missing changelog entry. Commit `156251a` on `main` (also `design/unify-page-styles`), pushed to `pi` and `github`. Built in fresh worktree `C:\wt\r70`: APK 45,093,374 B (versionCode 176/versionName 0.1.70, 1,726 entries, `arm64-v8a` only, signer unchanged `6e753928…27c`), Windows zip 67,941,391 B (213 entries, baked `0.1.70.176`). Uploaded with `relay\ops\upload-release.ps1`; SHA-256 of `/download/android` and `/download/windows` (public endpoint) matched the local files; `/download/*/version` = 176 / 0.1.70.
+- **Relay redeployed FIRST** (the new duty endpoints). `docker compose build` on the Pi hung: the `mcr.microsoft.com/dotnet/sdk:10.0` base image was no longer cached and the Pi pulled it at ~100 KB/s (192 MB layer). Deployed instead by publishing the relay locally from the clean worktree (`dotnet publish -p:UseAppHost=false`, portable, includes `runtimes/linux-arm64`), copying it to `~/relay-fast` on the Pi and building a thin image `FROM secureapprelay-secureapp-relay:pre-duty-report` + `COPY publish/ /app/`, tagged as the compose image, then `docker compose up -d --no-build`. **Rollback image: `secureapprelay-secureapp-relay:pre-duty-report`** (= the previous running relay). Verified: container recreated and up, `duty_slots` now has `held`/`ended_at`, `POST /duty/held` and `/duty/end` answer 400 on an empty body (404 on old code), no errors in the log. The next normal `docker compose build` on the Pi will have to pull the SDK image again (slow link) — plan for that or use the same thin-image route.
+- **Not verified:** S9+ (adb stayed `unauthorized` — needs the phone unlocked and USB debugging re-authorised), and none of the new UI was exercised live on a manager device with real data.
+
 ## New: Robotická operativa — end time, "proběhla" marking, printed report (2026-12-15, user's own ask)
 
 - User: the person whose name is on a robot day should be able to click when the operation ended; Admin/Modifier should be able to mark the days it really took place and print the marked ones as a table (day, specialty, first + last name) with a preview.
