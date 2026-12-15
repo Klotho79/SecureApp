@@ -302,6 +302,8 @@ public static class MauiProgram
 		builder.Services.AddSingleton<SecureApp.Presentation.Duty.DutyCalendarService>();
 		builder.Services.AddTransient<DutyCalendarViewModel>();
 		builder.Services.AddTransient<DutyCalendarPage>();
+		builder.Services.AddTransient<DutyReportViewModel>();
+		builder.Services.AddTransient<DutyReportPage>();
 		builder.Services.AddTransient<NewPlainChatViewModel>();
 		builder.Services.AddTransient<PlainChatViewModel>();
 		builder.Services.AddTransient<PlainChatPage>();

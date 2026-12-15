@@ -61,6 +61,39 @@ public partial class DutyCalendarPage : ContentPage, IQueryAttributable
             await ShowAsync(await _viewModel.ConfirmAsync(item));
     }
 
+    private async void OnEndClicked(object? sender, EventArgs e)
+    {
+        if (ItemOf(sender) is { } item)
+            await ShowAsync(await _viewModel.EndNowAsync(item));
+    }
+
+    /// <summary>Corrects the recorded end of the operation; an empty answer clears it.</summary>
+    private async void OnEditEndClicked(object? sender, EventArgs e)
+    {
+        if (ItemOf(sender) is not { } item) return;
+
+        var initial = item.HasEndedAt ? item.EndedAt : DateTime.Now.ToString("HH:mm");
+        var answer = await DisplayPromptAsync($"{item.DayText} — konec operativy", "Čas ve tvaru HH:mm (prázdné pole čas smaže).", "Uložit", "Zrušit", initialValue: initial, maxLength: 5);
+        if (answer is null) return;
+
+        answer = answer.Trim();
+        if (answer.Length > 0 && !TimeOnly.TryParseExact(answer, ["H:mm", "HH:mm"], null, System.Globalization.DateTimeStyles.None, out _))
+        {
+            await ShowAsync("Zadejte čas ve tvaru HH:mm, například 15:30.");
+            return;
+        }
+        await ShowAsync(await _viewModel.SetEndAsync(item, answer));
+    }
+
+    private async void OnHeldClicked(object? sender, EventArgs e)
+    {
+        if (ItemOf(sender) is { } item)
+            await ShowAsync(await _viewModel.SetHeldAsync(item, !item.Held));
+    }
+
+    private async void OnReportClicked(object? sender, EventArgs e)
+        => await Infrastructure.ShellNavigation.GoToAsync($"{nameof(DutyReportPage)}?month={_viewModel.CurrentMonthKey}");
+
     /// <summary>Admin/Modifier: choose any listed name for the day, or free it.</summary>
     private async void OnEditClicked(object? sender, EventArgs e)
     {

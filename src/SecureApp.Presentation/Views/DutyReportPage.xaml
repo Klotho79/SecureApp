@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ContentPage
+    x:Class="SecureApp.Presentation.Views.DutyReportPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:vm="clr-namespace:SecureApp.Presentation.ViewModels"
+    xmlns:duty="clr-namespace:SecureApp.Presentation.Duty"
+    x:DataType="vm:DutyReportViewModel"
+    Title="Tisk proběhlých operativ">
+
+    <RefreshView IsRefreshing="{Binding IsLoading}" Command="{Binding LoadCommand}">
+        <ScrollView>
+            <VerticalStackLayout Padding="16,12" Spacing="12" MaximumWidthRequest="720">
+
+                <Label Text="{Binding ErrorMessage}" IsVisible="{Binding HasError}" LineBreakMode="WordWrap"
+                       TextColor="{AppThemeBinding Light={StaticResource Danger}, Dark={StaticResource DangerDark}}" />
+
+                <Label Text="Dny, které Admin nebo Modifier v kalendáři označil tlačítkem „Proběhla“." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
+                <Label Text="Tisk je jen ve verzi pro PC: náhled níže se vytiskne jako PDF." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap"
+                       IsVisible="{OnPlatform Default=False, WinUI=True}" />
+
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                    <Button Grid.Column="0" Text="‹" Style="{StaticResource SecondaryButton}" Padding="16,0" Command="{Binding PreviousMonthCommand}" />
+                    <Label Grid.Column="1" Text="{Binding MonthTitle}" FontSize="11" FontAttributes="Bold" HorizontalTextAlignment="Center" VerticalOptions="Center" />
+                    <Button Grid.Column="2" Text="›" Style="{StaticResource SecondaryButton}" Padding="16,0" Command="{Binding NextMonthCommand}" />
+                </Grid>
+
+                <Border Style="{StaticResource CardBorder}" Padding="12">
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="Robotická operativa — proběhlé dny" FontAttributes="Bold" FontSize="13" />
+                        <Grid ColumnDefinitions="72,108,*" ColumnSpacing="8">
+                            <Label Grid.Column="0" Text="Den" FontAttributes="Bold" FontSize="10.5" />
+                            <Label Grid.Column="1" Text="Obor" FontAttributes="Bold" FontSize="10.5" />
+                            <Label Grid.Column="2" Text="Jméno a příjmení" FontAttributes="Bold" FontSize="10.5" />
+                        </Grid>
+                        <BoxView HeightRequest="1" Color="Gray" Opacity="0.4" />
+                        <VerticalStackLayout Spacing="6" BindableLayout.ItemsSource="{Binding Rows}">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="duty:DutyReportRow">
+                                    <Grid ColumnDefinitions="72,108,*" ColumnSpacing="8">
+                                        <Label Grid.Column="0" Text="{Binding ShortDay}" FontSize="11" />
+                                        <Label Grid.Column="1" Text="{Binding Specialty}" FontSize="11" LineBreakMode="WordWrap" />
+                                        <Label Grid.Column="2" Text="{Binding FullName}" FontSize="11" LineBreakMode="WordWrap" />
+                                    </Grid>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+                        <Label Text="V tomto měsíci není označený žádný den." FontSize="10.5" TextColor="Gray" IsVisible="{Binding IsEmpty}" />
+                        <BoxView HeightRequest="1" Color="Gray" Opacity="0.4" IsVisible="{Binding HasRows}" />
+                        <Label Text="{Binding TotalText}" FontAttributes="Bold" FontSize="10.5" IsVisible="{Binding HasRows}" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <Button Text="Vytisknout / uložit PDF" IsEnabled="{Binding HasRows}" IsVisible="{OnPlatform Default=False, WinUI=True}" Clicked="OnPrintClicked" />
+
+            </VerticalStackLayout>
+        </ScrollView>
+    </RefreshView>
+</ContentPage>

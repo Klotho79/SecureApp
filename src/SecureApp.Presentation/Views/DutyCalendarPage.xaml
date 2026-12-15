@@ -33,8 +33,18 @@
                     <VerticalStackLayout Grid.Column="1" Spacing="1" VerticalOptions="Center">
                         <Label Text="{Binding Status}" FontSize="13" LineBreakMode="WordWrap" />
                         <Label Text="{Binding OpicentrumRealText}" FontSize="10" TextColor="{DynamicResource ThemeAccentStrong}" IsVisible="{Binding HasOpicentrumRealText}" LineBreakMode="TailTruncation" />
+                        <Label Text="{Binding EndedText}" FontSize="10" TextColor="Gray" IsVisible="{Binding HasEndedAt}" />
                     </VerticalStackLayout>
                     <FlexLayout Grid.Row="1" Grid.ColumnSpan="2" Wrap="Wrap" JustifyContent="End">
+                        <Button Text="Skončila" FontSize="12" Padding="12,0" HeightRequest="34" Margin="4,0,0,0" IsVisible="{Binding CanEnd}" Clicked="OnEndClicked" />
+                        <Button Text="{Binding EditEndText}" FontSize="12" Padding="12,0" HeightRequest="34" Margin="4,0,0,0" Style="{StaticResource SecondaryButton}" IsVisible="{Binding CanEditEnd}" Clicked="OnEditEndClicked" />
+                        <Button Text="{Binding HeldButtonText}" FontSize="12" Padding="12,0" HeightRequest="34" Margin="4,0,0,0" Style="{StaticResource SecondaryButton}" IsVisible="{Binding CanMarkHeld}" Clicked="OnHeldClicked">
+                            <Button.Triggers>
+                                <DataTrigger TargetType="Button" Binding="{Binding Held}" Value="True">
+                                    <Setter Property="FontAttributes" Value="Bold" />
+                                </DataTrigger>
+                            </Button.Triggers>
+                        </Button>
                         <Button Text="Zapsat mě" FontSize="12" Padding="12,0" HeightRequest="34" Margin="4,0,0,0" IsVisible="{Binding CanClaim}" Clicked="OnClaimClicked" />
                         <Button Text="Potvrdit" FontSize="12" Padding="12,0" HeightRequest="34" Margin="4,0,0,0" IsVisible="{Binding CanConfirm}" Clicked="OnConfirmClicked" />
                         <Button Text="{Binding ReleaseText}" FontSize="12" Padding="12,0" HeightRequest="34" Margin="4,0,0,0" Style="{StaticResource SecondaryButton}" IsVisible="{Binding CanRelease}" Clicked="OnReleaseClicked" />
@@ -80,6 +90,7 @@
                             <Button Text="Párování jmen" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" Clicked="OnPairingClicked" />
                             <Button Text="Znovu importovat (xlsx)" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" IsVisible="{Binding IsRobot}" Clicked="OnImportClicked" />
                             <Button Text="Otevřít xlsx" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" IsVisible="{Binding IsRobot}" Clicked="OnOpenWorkbookClicked" />
+                            <Button Text="Tisk proběhlých" Style="{StaticResource SecondaryButton}" Margin="0,0,8,8" IsVisible="{Binding IsRobot}" Clicked="OnReportClicked" />
                         </FlexLayout>
                         <Label Text="{Binding WorkbookText}" FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" IsVisible="{Binding IsRobot}" />
                     </VerticalStackLayout>

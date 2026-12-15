@@ -263,35 +263,55 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
 
     private static bool IsWeekend(DateOnly date) => date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
 
-    private static DutyDayItem ToItem(DutySlot slot, DutyCalendar calendar, bool showSpecialty, bool includeMonth = false, IReadOnlyDictionary<DateOnly, string>? realAfternoon = null)
+    private static DutyDayItem ToItem(DutySlot slot, DutyCalendar calendar, bool isRobot, bool includeMonth = false, IReadOnlyDictionary<DateOnly, string>? realAfternoon = null)
     {
         var date = slot.DateValue;
+        var today = DateOnly.FromDateTime(DateTime.Today);
         var person = slot.Person?.Trim();
         var isMine = calendar.MyName is not null && slot.Person == calendar.MyName;
         var blocked = slot.Kind == "blocked";
         var free = slot.State == "free";
         var pending = slot.State == "pending";
         var manage = calendar.CanManage;
+        var realName = realAfternoon is not null && realAfternoon.TryGetValue(date, out var real) && !string.IsNullOrWhiteSpace(real) ? real.Trim() : null;
+        // A day Opicentrum already shows someone on counts as taken here even before any sync has mirrored
+        // it into the app's own calendar (manager device not yet run, or the real name matching nobody on
+        // this calendar's roster) — the user didn't want a day to still look free-to-claim once Opicentrum
+        // already has someone on it (2026-12-13, user's own ask).
+        var takenOnOpicentrum = free && !blocked && realName is not null;
 
         var dayText = date.ToDateTime(TimeOnly.MinValue).ToString(includeMonth ? "ddd d. M." : "ddd d.", Czech);
         // The specialty belongs to the weekday, so it shows on every robot day, free or blocked (a holiday still says which specialty it would have been).
-        var specialty = showSpecialty ? Specialty(date) : string.Empty;
+        var specialty = isRobot ? Specialty(date) : string.Empty;
         var blockedText = !string.IsNullOrWhiteSpace(slot.Label) ? $"svátek: {slot.Label.Trim()}" : IsWeekend(date) ? "víkend" : "volno";
         var status = pending ? $"{person} — čeká na schválení"
             : !free ? person ?? string.Empty
+            : takenOnOpicentrum ? realName!
             : blocked ? blockedText
             : "volno k zápisu";
-        var tone = pending ? "Pending" : !free ? (isMine ? "Mine" : "Taken") : blocked ? "Blocked" : "Free";
-        var realText = realAfternoon is not null && realAfternoon.TryGetValue(date, out var real) ? $"Opicentrum: {real}" : string.Empty;
+        var tone = pending ? "Pending" : !free ? (isMine ? "Mine" : "Taken") : takenOnOpicentrum ? "Taken" : blocked ? "Blocked" : "Free";
+        var realText = realName is not null ? $"Opicentrum: {realName}" : string.Empty;
+
+        // Robotická operativa only: whoever is confirmed on the day records when it ended (on the day itself); Admin/Modifier can correct
+        // that on any past day and mark the day as really held (what the printed report lists).
+        var confirmed = isRobot && slot.State == "confirmed" && person is not null;
+        var endedAt = slot.EndedAt ?? string.Empty;
+        var mineToday = confirmed && isMine && date == today;
+        var canEnd = mineToday && endedAt.Length == 0;
 
         return new DutyDayItem(
             date, dayText, specialty, status, tone,
-            CanClaim: free && !blocked && calendar.MyName is not null,
+            CanClaim: free && !blocked && !takenOnOpicentrum && calendar.MyName is not null,
             CanRelease: pending && (isMine || manage),
             ReleaseText: isMine ? "Odepsat se" : "Odmítnout",
             CanConfirm: pending && manage,
             CanEdit: manage,
-            OpicentrumRealText: realText);
+            OpicentrumRealText: realText,
+            CanEnd: canEnd,
+            CanEditEnd: confirmed && !canEnd && (mineToday || (manage && date <= today)),
+            EndedAt: endedAt,
+            CanMarkHeld: confirmed && manage && date <= today,
+            Held: slot.Held);
     }
 
     public static string Specialty(DateOnly date) => date.DayOfWeek switch
@@ -304,14 +324,14 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
     };
 
     /// <summary>Runs one write and reloads; returns a message for the page to show, or null when it went through.</summary>
-    public async Task<string?> RunAsync(Func<Task<DutyActionResult>> action)
+    public async Task<string?> RunAsync(Func<Task<DutyActionResult>> action, string? conflictMessage = null)
     {
         var result = await action();
         await LoadAsync();
         return result switch
         {
             DutyActionResult.Ok => null,
-            DutyActionResult.Conflict => "Tento den už mezitím někdo obsadil nebo čeká na schválení. Seznam je aktualizovaný.",
+            DutyActionResult.Conflict => conflictMessage ?? "Tento den už mezitím někdo obsadil nebo čeká na schválení. Seznam je aktualizovaný.",
             DutyActionResult.NotPaired => "Nejste spárováni se jménem v kalendáři. Požádejte Admina nebo Modifiera.",
             DutyActionResult.Forbidden => "K této akci nemáte oprávnění.",
             _ => "Akce se nezdařila (zkontrolujte připojení).",
@@ -325,6 +345,19 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
     public Task<string?> ConfirmAsync(DutyDayItem item) => RunAsync(() => _service.ConfirmAsync(item.Date, CalendarId));
 
     public Task<string?> SetAsync(DutyDayItem item, string? person) => RunAsync(() => _service.SetAsync(item.Date, person, CalendarId));
+
+    private const string NotConfirmedMessage = "Den už není potvrzený. Seznam je aktualizovaný.";
+
+    /// <summary>"Skončila": records the current time as the end of the operation.</summary>
+    public Task<string?> EndNowAsync(DutyDayItem item) => SetEndAsync(item, DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture));
+
+    /// <summary>Null/empty time clears the recorded end.</summary>
+    public Task<string?> SetEndAsync(DutyDayItem item, string? time) => RunAsync(() => _service.SetEndAsync(item.Date, time), NotConfirmedMessage);
+
+    public Task<string?> SetHeldAsync(DutyDayItem item, bool held) => RunAsync(() => _service.SetHeldAsync(item.Date, held), NotConfirmedMessage);
+
+    /// <summary>The month the calendar is showing, so the report page can open on it.</summary>
+    public string CurrentMonthKey => _month.ToString("yyyy-MM", CultureInfo.InvariantCulture);
 
     public Task<DutyPairing?> GetPairingAsync() => _service.GetPairingAsync();
 
@@ -348,7 +381,16 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
 public sealed record DutyDayItem(
     DateOnly Date, string DayText, string Specialty, string Status, string Tone,
     bool CanClaim, bool CanRelease, string ReleaseText, bool CanConfirm, bool CanEdit,
-    string OpicentrumRealText = "")
+    string OpicentrumRealText = "",
+    bool CanEnd = false, bool CanEditEnd = false, string EndedAt = "", bool CanMarkHeld = false, bool Held = false)
 {
     public bool HasOpicentrumRealText => OpicentrumRealText.Length > 0;
+
+    public bool HasEndedAt => EndedAt.Length > 0;
+
+    public string EndedText => $"Konec operativy: {EndedAt}";
+
+    public string EditEndText => HasEndedAt ? "Změnit čas" : "Čas konce";
+
+    public string HeldButtonText => Held ? "✓ Proběhla" : "Proběhla";
 }

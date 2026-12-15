@@ -1820,6 +1820,15 @@ app.MapPost("/duty/set", (HttpRequest request, DutySetRequest body, RelayDatabas
     !TryParseDutyDate(body.Date, out var date) || RelayDatabase.NormalizeDutyCalendar(body.Calendar) is not { } calendar ? Results.BadRequest("Neplatný požadavek.")
         : RunDutyWrite(request, db, registry, true, (id, _) => db.SetDuty(id, date, body.Person, calendar)));
 
+// Robotická operativa only: the person on duty records when it ended (today), Admin/Modifier can do it for any day; only Admin/Modifier mark a day as really held.
+app.MapPost("/duty/end", (HttpRequest request, DutyEndRequest body, RelayDatabase db, ConnectionRegistry registry) =>
+    !TryParseDutyDate(body.Date, out var date) ? Results.BadRequest("Neplatný požadavek.")
+        : RunDutyWrite(request, db, registry, false, (id, manager) => db.SetDutyEnd(id, manager, date, body.Time)));
+
+app.MapPost("/duty/held", (HttpRequest request, DutyHeldRequest body, RelayDatabase db, ConnectionRegistry registry) =>
+    !TryParseDutyDate(body.Date, out var date) ? Results.BadRequest("Neplatný požadavek.")
+        : RunDutyWrite(request, db, registry, true, (_, _) => db.SetDutyHeld(date, body.Held)));
+
 app.MapGet("/duty/pairing", (HttpRequest request, RelayDatabase db) =>
 {
     if (!TryGetDeviceAuth(request, db, out var deviceId))

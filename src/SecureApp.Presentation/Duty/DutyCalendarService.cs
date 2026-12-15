@@ -10,12 +10,15 @@ using SecureApp.Presentation.Workplace;
 
 namespace SecureApp.Presentation.Duty;
 
-public sealed record DutySlot(string Date, string Kind, string? Person, string State, string? Label = null)
+/// <summary>Held / EndedAt ("HH:mm") only ever occur on the robot calendar; an older relay simply never sends them.</summary>
+public sealed record DutySlot(string Date, string Kind, string? Person, string State, string? Label = null, bool Held = false, string? EndedAt = null)
 {
     public DateOnly DateValue => DateOnly.ParseExact(Date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
 }
 
-public sealed record DutyCalendar(long Revision, bool Imported, bool CanManage, string? MyName, int PendingCount, List<DutySlot> Slots, List<string> People);
+/// <summary>FullNames (list name → "Jméno Příjmení") is sent to Admin/Modifier on the robot calendar only and feeds the printed report.</summary>
+public sealed record DutyCalendar(long Revision, bool Imported, bool CanManage, string? MyName, int PendingCount, List<DutySlot> Slots, List<string> People,
+    Dictionary<string, string>? FullNames = null);
 
 public sealed record DutyPerson(string Name, string? PairedTo, bool Paired);
 
@@ -109,6 +112,14 @@ public sealed class DutyCalendarService(ISecureVaultKeyStore vault, ITransportSe
     /// <summary>Admin/Modifier: put a listed name on the day, or clear it (null person).</summary>
     public Task<DutyActionResult> SetAsync(DateOnly date, string? person, string calendarId = Robot, CancellationToken ct = default)
         => PostDateAsync("duty/set", new { Date = Iso(date), Person = person, Calendar = calendarId }, ct);
+
+    /// <summary>Robotická operativa: the person on duty (today) or Admin/Modifier (any day) records when it ended, "HH:mm"; null/empty clears it.</summary>
+    public Task<DutyActionResult> SetEndAsync(DateOnly date, string? time, CancellationToken ct = default)
+        => PostDateAsync("duty/end", new { Date = Iso(date), Time = time }, ct);
+
+    /// <summary>Admin/Modifier: mark (or unmark) a robot day as one where the operation really took place.</summary>
+    public Task<DutyActionResult> SetHeldAsync(DateOnly date, bool held, CancellationToken ct = default)
+        => PostDateAsync("duty/held", new { Date = Iso(date), Held = held }, ct);
 
     public Task<DutyPairing?> GetPairingAsync(CancellationToken ct = default) => GetJsonAsync<DutyPairing>("duty/pairing", ct, notFoundAsDefault: true);
 

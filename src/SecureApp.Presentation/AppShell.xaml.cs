@@ -90,6 +90,7 @@ public partial class AppShell : Shell
 		// RedakcePage, Admin/Modifier only (RedakceViewModel.CanAssignCms gates the button).
 		Routing.RegisterRoute(nameof(CmsAnnotationQueuePage), typeof(CmsAnnotationQueuePage));
 		Routing.RegisterRoute(nameof(DutyCalendarPage), typeof(DutyCalendarPage));
+		Routing.RegisterRoute(nameof(DutyReportPage), typeof(DutyReportPage));
 
 		// One Redakce action in its own window (2026-10-26) — Redakce itself is a menu of buttons.
 		Routing.RegisterRoute(nameof(RedakceSectionPage), typeof(RedakceSectionPage));
