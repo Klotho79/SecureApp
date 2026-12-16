@@ -346,6 +346,9 @@ public sealed class DutyCalendarService(ISecureVaultKeyStore vault, ITransportSe
 
             var posted = await PostDateAsync("duty/opicentrum",
                 new { Names = names, Afternoon = real.ToDictionary(r => Iso(r.Key), r => r.Value) }, CancellationToken.None);
+            // Uploaded with the device's metrics, so a sync that does nothing can be diagnosed without the device in hand.
+            AppLog.Event("duty.opicentrum-post", ("result", posted), ("days", real.Count), ("people", real.Values.Count(v => v.Length > 0)),
+                ("namesDue", namesDue), ("names", names?.Count ?? -1));
             if (posted == DutyActionResult.Ok && names is { Count: > 0 })
                 Preferences.Default.Set(OpicentrumNamesPostedPreference, DateTime.UtcNow);
             else if (posted != DutyActionResult.Ok)

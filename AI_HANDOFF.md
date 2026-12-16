@@ -1,5 +1,14 @@
 # AI Handoff
 
+## Relay-only fix after 0.1.73 (working tree, NOT committed): afternoon column works without the staff-name read (2026-12-16)
+
+User, again: "v odpolednich smenach nech pouze to co je na opicentru, 1 a 2. prosince vyhod faltus a faltusova".
+
+- **Finding**: after 0.1.73 a manager device DID post to `/duty/opicentrum` (relay log: one 200, 8 ms), but `opicentrum_people` stayed at 0 rows and the two days kept "Faltusová"/"Faltus ". The afternoon pass in `ApplyDutyOpicentrum` required stored staff names; the heavier `FetchStaffNamesAsync` read evidently gave nothing usable (real cause unknown — the device's warning log is not uploaded, no Opicentrum login here).
+- **Fix (relay only, `RelayDatabase.DutyOpicentrum.cs`)**: the names in the afternoon column itself (non-vacant, ≥2 words after title stripping) are remembered in `opicentrum_people` when the column has ≥15 days, so the pass no longer depends on the staff-name crawl; `IsVacantAfternoonText` is the single relay-side test for empty/"VOLNÁ"/"BLOKOVANÁ". Throwaway-DB harness: with no stored names, a day holding "Faltus " and one holding "Faltusová" became Karel Černý / Eva Malá; repeat post = no change.
+- **Client diagnostic** (in working tree, not released): `AppLog.Event("duty.opicentrum-post", result, days, people, namesDue, names)` in `DutyCalendarService` — shows up in the device metrics (`device_app_logs`) so the names-read failure can be seen next time.
+- Pre-change relay backup: `~/relay.db3.pre-afternoon-fix`, rollback image `secureapprelay-secureapp-relay:pre-afternoon-fix`.
+
 ## Release 0.1.73 (179), 2026-12-16 — afternoon sync actually runs
 
 Released on the user's "Vydej...". Commit `26267cd`. Worktree `C:\wt\r73` (removed afterwards): APK 45,105,662 B (179 / 0.1.73, 1,726 entries, arm64-v8a, signer `6e753928…27c`), Windows zip 67,947,326 B (213 entries, baked `0.1.73.179`). Uploaded via `upload-release.ps1`, SHA-256 round trip matched both, `/version` = 179. Relay deployed first (DLL SHA-256 in container = local publish; `POST /duty/opicentrum` unauthenticated → 401; no fail/exception lines). Rollback image `secureapprelay-secureapp-relay:pre-0.1.73` (= 0.1.72 relay), DB backup `~/relay.db3.pre-0.1.73`. Not installed on any device (S9+ still unauthorized); smoothness gain and the sync-on-open behaviour not seen on a real device. Next idea discussed with the user (NOT started, no decision on code yet): Opicentrum snapshot on the relay, refreshed by one lease-holding manager device on app open (data older than ~10 min) and on a relay timer (hourly by day, every 3 h at night); pages read only the snapshot. + "VOLNÁ" fix + smoother Odpolední/Robotická pages (2026-12-16, after 0.1.72)

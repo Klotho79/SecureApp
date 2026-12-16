@@ -1,5 +1,14 @@
 [
   {
+    "version": "0.1.74",
+    "code": 180,
+    "date": "16. 12. 2026",
+    "items": [
+      "Odpolední směny: odpolední sloupec z Opicentra se na relayi zpracuje samostatně, takže se zastaralé zápisy (např. 1. a 2. 12.) opraví na jména z Opicentra i bez čtení seznamu personálu.",
+      "Diagnostika: při synchronizaci s Opicentrem se zapisuje stručná metrika, aby šlo zjistit, proč čtení jmen případně selhává."
+    ]
+  },
+  {
     "version": "0.1.73",
     "code": 179,
     "date": "16. 12. 2026",

@@ -48,6 +48,17 @@ public sealed partial class RelayDatabase
         return words.Length >= 2 ? string.Join(' ', words) : null;
     }
 
+    /// <summary>
+    /// A cell nobody is on: empty, or the page's own "VOLNÁ" (open) / "BLOKOVANÁ" (closed) — current clients send "" for those, older ones send the word.
+    /// Exactly "volná", so a person called Volná/Volný is still a person.
+    /// </summary>
+    private static bool IsVacantAfternoonText(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text) || !text.Any(char.IsLetter)) return true;
+        var folded = DutyWorkbook.Fold(text).Trim();
+        return folded.Equals("volna", StringComparison.OrdinalIgnoreCase) || folded.StartsWith("blokovan", StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>Same words in any order, diacritics and case ignored — "Faltus Petr" and "Petr Faltus" share a key.</summary>
     private static string NameKey(string name)
         => string.Join(' ', NameWords(name).Select(DutyWorkbook.Fold).OrderBy(w => w, StringComparer.Ordinal));
@@ -188,6 +199,20 @@ public sealed partial class RelayDatabase
             }
         }
 
+        // The afternoon column itself shows full names of real Opicentrum people, so they are remembered even when the staff-name read gave
+        // nothing (that read is a separate, heavier crawl) — otherwise a failed names read would leave the whole afternoon pass idle.
+        if (afternoon is not null && afternoon.Count >= MinOpicentrumAfternoonDays)
+        {
+            var known = LoadOpicentrumNames(connection, transaction).Select(NameKey).ToHashSet(StringComparer.Ordinal);
+            foreach (var text in afternoon.Values)
+            {
+                if (IsVacantAfternoonText(text)) continue;
+                var person = CleanOpicentrumName(text);
+                if (person is null || !known.Add(NameKey(person))) continue;
+                NonQuery(connection, transaction, "INSERT OR IGNORE INTO opicentrum_people (name, updated_at_utc) VALUES (@n, @now)", ("@n", person), ("@now", now));
+            }
+        }
+
         EnsureAfternoonSynced(connection, transaction);
         var opicentrumNames = LoadOpicentrumNames(connection, transaction);
 
@@ -227,10 +252,7 @@ public sealed partial class RelayDatabase
                 var current = slot.Value;
                 var before = current.State == "confirmed" ? current.Person ?? string.Empty : string.Empty;
 
-                // "VOLNÁ" (open) and "BLOKOVANÁ" (closed) are the page's own wording for a cell nobody is on — current clients send "" for them, older ones send the word.
-                var folded = DutyWorkbook.Fold(text ?? string.Empty).Trim();
-                var hasText = !string.IsNullOrWhiteSpace(text) && text.Any(char.IsLetter)
-                    && !folded.Equals("volna", StringComparison.OrdinalIgnoreCase) && !folded.StartsWith("blokovan", StringComparison.OrdinalIgnoreCase);
+                var hasText = !IsVacantAfternoonText(text);
                 if (!hasText)
                 {
                     // Nobody on Opicentrum. Only a confirmed open day is freed (never a request still awaiting approval, never a weekend someone set by hand),
