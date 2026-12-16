@@ -1,13 +1,17 @@
 # AI Handoff
 
-## Relay-only fix after 0.1.73 (working tree, NOT committed): afternoon column works without the staff-name read (2026-12-16)
+## Release 0.1.74 (180), 2026-12-16 — afternoon column works without the staff-name read (commit 9e6592b)
+
+Released on the user's "Vydej". Relay deployed (DLL SHA-256 in container = local `713AEB73…C5754`; unauthenticated `POST /duty/opicentrum` → 401, unknown route → 404, no fail lines). APK 45,105,662 B, 180 / 0.1.74, 1,726 entries, arm64-v8a, signer `6e753928…27c`. Windows zip 67,948,734 B, 213 entries, baked `0.1.74.180`. SHA-256 round trip via `https://212.111.15.246/download/{android,windows}` matched (APK `8B943BE3…FA656`, zip `0A219FDA…E9F3`). Rollback: image `secureapprelay-secureapp-relay:pre-0.1.74`, DB backup `~/relay.db3.pre-0.1.74` (30,265,344 B). **Not yet verified**: that the next manager post actually rewrites afternoon 2026-12-01/02 (needs a manager device to open Odpolední směny); S9+ not installed (adb unauthorized earlier).
+
+Details of the change (originally written as a working-tree note):
 
 User, again: "v odpolednich smenach nech pouze to co je na opicentru, 1 a 2. prosince vyhod faltus a faltusova".
 
 - **Finding**: after 0.1.73 a manager device DID post to `/duty/opicentrum` (relay log: one 200, 8 ms), but `opicentrum_people` stayed at 0 rows and the two days kept "Faltusová"/"Faltus ". The afternoon pass in `ApplyDutyOpicentrum` required stored staff names; the heavier `FetchStaffNamesAsync` read evidently gave nothing usable (real cause unknown — the device's warning log is not uploaded, no Opicentrum login here).
 - **Fix (relay only, `RelayDatabase.DutyOpicentrum.cs`)**: the names in the afternoon column itself (non-vacant, ≥2 words after title stripping) are remembered in `opicentrum_people` when the column has ≥15 days, so the pass no longer depends on the staff-name crawl; `IsVacantAfternoonText` is the single relay-side test for empty/"VOLNÁ"/"BLOKOVANÁ". Throwaway-DB harness: with no stored names, a day holding "Faltus " and one holding "Faltusová" became Karel Černý / Eva Malá; repeat post = no change.
-- **Client diagnostic** (in working tree, not released): `AppLog.Event("duty.opicentrum-post", result, days, people, namesDue, names)` in `DutyCalendarService` — shows up in the device metrics (`device_app_logs`) so the names-read failure can be seen next time.
-- Pre-change relay backup: `~/relay.db3.pre-afternoon-fix`, rollback image `secureapprelay-secureapp-relay:pre-afternoon-fix`.
+- **Client diagnostic** (released in 0.1.74): `AppLog.Event("duty.opicentrum-post", result, days, people, namesDue, names)` in `DutyCalendarService` — shows up in the device metrics (`device_app_logs`) so the names-read failure can be seen next time.
+- Proposed next (not started, awaiting go-ahead): relay-held Opicentrum snapshot (one lease-holding manager device scrapes; refresh on app open if >~10 min old; relay timer hourly by day / every 3 h at night; pages read only the snapshot).
 
 ## Release 0.1.73 (179), 2026-12-16 — afternoon sync actually runs
 
