@@ -1,6 +1,8 @@
 # AI Handoff
 
-## Release 0.1.73 (179), 2026-12-16 — afternoon sync actually runs + "VOLNÁ" fix + smoother Odpolední/Robotická pages (2026-12-16, after 0.1.72)
+## Release 0.1.73 (179), 2026-12-16 — afternoon sync actually runs
+
+Released on the user's "Vydej...". Commit `26267cd`. Worktree `C:\wt\r73` (removed afterwards): APK 45,105,662 B (179 / 0.1.73, 1,726 entries, arm64-v8a, signer `6e753928…27c`), Windows zip 67,947,326 B (213 entries, baked `0.1.73.179`). Uploaded via `upload-release.ps1`, SHA-256 round trip matched both, `/version` = 179. Relay deployed first (DLL SHA-256 in container = local publish; `POST /duty/opicentrum` unauthenticated → 401; no fail/exception lines). Rollback image `secureapprelay-secureapp-relay:pre-0.1.73` (= 0.1.72 relay), DB backup `~/relay.db3.pre-0.1.73`. Not installed on any device (S9+ still unauthorized); smoothness gain and the sync-on-open behaviour not seen on a real device. Next idea discussed with the user (NOT started, no decision on code yet): Opicentrum snapshot on the relay, refreshed by one lease-holding manager device on app open (data older than ~10 min) and on a relay timer (hourly by day, every 3 h at night); pages read only the snapshot. + "VOLNÁ" fix + smoother Odpolední/Robotická pages (2026-12-16, after 0.1.72)
 
 User: "1 a 2 prosince je tam faltus faltusova vyhod to a dej tam co je v opicentru... nacitani roboticke a odpoledni je pomale a seka se".
 
