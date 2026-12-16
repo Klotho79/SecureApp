@@ -4,12 +4,14 @@ using Android.Content;
 using Android.Widget;
 using Microsoft.Extensions.DependencyInjection;
 using System.Linq;
+using System.Text.Json;
 using SecureApp.Domain.Entities;
 using SecureApp.Domain.Enums;
 using SecureApp.Domain.Events;
 using SecureApp.Domain.Interfaces.Repositories;
 using SecureApp.Domain.ValueObjects;
 using SecureApp.Presentation.Contacts;
+using SecureApp.Presentation.Duty;
 using SecureApp.Presentation.Workplace;
 
 namespace SecureApp.Presentation.Platforms.Android;
@@ -286,12 +288,14 @@ public sealed class NotificationsWidgetProvider : AppWidgetProvider
             views.SetOnClickPendingIntent(Resource.Id.widget_open_contacts, PendingIntent.GetActivity(
                 context, "widgetContacts".GetHashCode(), openContactsIntent, PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable));
 
+            var myDuty = LoadMyDutyMarks();
+
             ApplyMode(context, views, today);
             if (GetMode() == ModeCalendar)
-                await ApplyCalendarAsync(context, views, workAssignmentRepository, today);
+                await ApplyCalendarAsync(context, views, workAssignmentRepository, today, myDuty);
 
             for (var i = 0; i < DayCount; i++)
-                ApplyDay(context, views, DayRowIds[i], DayColorIds[i], DayLabelIds[i], DayTextIds[i], today.AddDays(i), byDate.GetValueOrDefault(today.AddDays(i)), isToday: i == 0);
+                ApplyDay(context, views, DayRowIds[i], DayColorIds[i], DayLabelIds[i], DayTextIds[i], today.AddDays(i), byDate.GetValueOrDefault(today.AddDays(i)), isToday: i == 0, myDuty);
 
             foreach (var id in widgetIds)
                 manager.UpdateAppWidget(id, views);
@@ -307,6 +311,59 @@ public sealed class NotificationsWidgetProvider : AppWidgetProvider
             pendingResult?.Finish();
         }
     }
+
+    /// <summary>Which of the two self-signup duty calendars (Robotická operativa / Odpolední směny) a date is MY confirmed day on, if either.</summary>
+    private readonly record struct MyDutyMark(bool Robot, bool Afternoon);
+
+    /// <summary>
+    /// My own confirmed days on Robotická operativa / Odpolední směny, straight from each calendar's
+    /// on-disk cache (2026-12-16, user's ask: "přidej značení na widget ... v týdenním rozpisu i
+    /// měsíčním") — these are a SecureApp-only self-signup feature (<see cref="DutyCalendarService"/>,
+    /// calendar ids "robot"/"afternoon"), entirely separate from the <see cref="WorkAssignment"/> rows
+    /// the rest of this widget shows, so without this a day confirmed there never appeared on the
+    /// widget at all. Reads the same cache file <see cref="DutyCalendarService.LoadCachedCalendar"/>
+    /// writes, directly (no DI/service instance needed, same "static store" pattern as
+    /// <see cref="DutyRosterStore"/>/<see cref="PiccRosterStore"/>) — best-effort, empty on any failure
+    /// or first-ever open (nothing cached yet).
+    /// </summary>
+    private static Dictionary<DateOnly, MyDutyMark> LoadMyDutyMarks()
+    {
+        var marks = new Dictionary<DateOnly, MyDutyMark>();
+
+        static DutyCalendar? Load(string calendarId)
+        {
+            try
+            {
+                var path = Path.Combine(FileSystem.AppDataDirectory, "duty", $"calendar-{calendarId}.json");
+                return File.Exists(path) ? JsonSerializer.Deserialize<DutyCalendar>(File.ReadAllText(path)) : null;
+            }
+            catch { return null; }
+        }
+
+        void Mark(string calendarId, bool isRobot)
+        {
+            if (Load(calendarId) is not { MyName: { } mine } calendar) return;
+            foreach (var slot in calendar.Slots)
+            {
+                if (slot.State != "confirmed" || slot.Person != mine) continue;
+                var date = slot.DateValue;
+                marks[date] = isRobot
+                    ? marks.GetValueOrDefault(date) with { Robot = true }
+                    : marks.GetValueOrDefault(date) with { Afternoon = true };
+            }
+        }
+
+        Mark(DutyCalendarService.Robot, isRobot: true);
+        Mark(DutyCalendarService.Afternoon, isRobot: false);
+        return marks;
+    }
+
+    /// <summary>Short suffix for <see cref="ApplyDay"/>'s own summary text / <see cref="ApplyCalendarAsync"/>'s cell ring — robot wins when (implausibly) both are confirmed on the same day, since it is the rarer/more specific commitment.</summary>
+    private static string? DutyMarkLabel(Dictionary<DateOnly, MyDutyMark> myDuty, DateOnly date)
+        => !myDuty.TryGetValue(date, out var mark) ? null
+            : mark.Robot ? "Robotická operativa"
+            : mark.Afternoon ? "Odpolední směna"
+            : null;
 
     /// <summary>
     /// Rozpis ⇄ Služby (2026-09-26, user's ask): the card shows either the 5-day rozpis or one day's full
@@ -452,8 +509,13 @@ public sealed class NotificationsWidgetProvider : AppWidgetProvider
     private const int TodayRing = unchecked((int)0xFFD05A5A); // muted red frame for today
     private const int TodayText = unchecked((int)0xFFE87878);
     private const int AlertRing = unchecked((int)0xFFFF4081); // unstaffed position / afternoon shift
+    // My own confirmed day on Robotická operativa / Odpolední směny (2026-12-16, user's ask) — distinct
+    // from every fill/ring above, which all come from WorkAssignment and know nothing about either
+    // self-signup duty calendar.
+    private const int RobotMarkRing = unchecked((int)0xFF8B6AC8);
+    private const int AfternoonMarkRing = unchecked((int)0xFF4DB4D3);
 
-    private static async Task ApplyCalendarAsync(Context context, RemoteViews views, IWorkAssignmentRepository repository, DateOnly today)
+    private static async Task ApplyCalendarAsync(Context context, RemoteViews views, IWorkAssignmentRepository repository, DateOnly today, Dictionary<DateOnly, MyDutyMark> myDuty)
     {
         var shown = today.AddMonths(GetCalendarOffset());
         var firstOfMonth = new DateOnly(shown.Year, shown.Month, 1);
@@ -498,8 +560,15 @@ public sealed class NotificationsWidgetProvider : AppWidgetProvider
             views.SetInt(CalendarDayIds[i], "setTextColor", textColor);
             // Today is marked by the ring only — the cell keeps its own colour (user's ask: "aktuální den neměnit barvu jen orámování").
             views.SetInt(CalendarDayIds[i], "setBackgroundColor", fill ?? 0);
-            // A day with an unstaffed position / afternoon shift gets the loud ring (StaffingGapChecker); today's white ring yields to it.
-            views.SetInt(CalendarCellIds[i], "setBackgroundColor", gapDates.Contains(date) ? AlertRing : isToday ? TodayRing : 0);
+            // Ring priority: an unstaffed position / afternoon shift (StaffingGapChecker, a hospital-wide
+            // alert) outranks everything; then MY OWN confirmed Robotická operativa / Odpolední směna day
+            // (2026-12-16, user's ask); today's plain ring yields to either.
+            var mark = DutyMarkLabel(myDuty, date);
+            var ring = gapDates.Contains(date) ? AlertRing
+                : mark == "Robotická operativa" ? RobotMarkRing
+                : mark == "Odpolední směna" ? AfternoonMarkRing
+                : isToday ? TodayRing : 0;
+            views.SetInt(CalendarCellIds[i], "setBackgroundColor", ring);
         }
     }
 
@@ -572,8 +641,9 @@ public sealed class NotificationsWidgetProvider : AppWidgetProvider
         };
     }
 
-    private static void ApplyDay(Context context, RemoteViews views, int rowId, int colorId, int labelId, int textId, DateOnly date, WorkAssignment? assignment, bool isToday)
+    private static void ApplyDay(Context context, RemoteViews views, int rowId, int colorId, int labelId, int textId, DateOnly date, WorkAssignment? assignment, bool isToday, Dictionary<DateOnly, MyDutyMark> myDuty)
     {
+        var mark = DutyMarkLabel(myDuty, date);
         // Highlight (2026-09-22, user's own ask: "aktuální den nahoru a zvýraznit a taky nějaké
         // tmavší pozadí") — row 1 is always today (see RefreshAsync's own remarks), so this only ever
         // fires once; every other row keeps the layout XML's own plain/transparent background.
@@ -593,7 +663,8 @@ public sealed class NotificationsWidgetProvider : AppWidgetProvider
 
         if (assignment is null)
         {
-            views.SetTextViewText(textId, dayKind.Length > 0 ? dayKind : "Bez záznamu");
+            var noAssignmentText = dayKind.Length > 0 ? dayKind : "Bez záznamu";
+            views.SetTextViewText(textId, mark is null ? noAssignmentText : $"{noAssignmentText} · {mark}");
             views.SetInt(colorId, "setBackgroundColor", ToAndroidColorInt(AssignmentColorCatalog.NoAssignmentSurfaceColor));
             return;
         }
@@ -614,6 +685,8 @@ public sealed class NotificationsWidgetProvider : AppWidgetProvider
             text = $"{dayKind} · {text}";
         if (!string.IsNullOrEmpty(assignment.OnCallWorkplaceName))
             text += $" + {AssignmentTypeCatalog.Label(AssignmentType.OnCall)}: {assignment.OnCallWorkplaceName}";
+        if (mark is not null)
+            text += $" · {mark}";
 
         views.SetTextViewText(textId, text);
         // 2026-09-23, user's own ask: "barevně zvýrazni služby" — an on-call/duty day's own text (not

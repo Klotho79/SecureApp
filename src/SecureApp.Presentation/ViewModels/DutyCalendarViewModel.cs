@@ -268,6 +268,12 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
         var date = slot.DateValue;
         var today = DateOnly.FromDateTime(DateTime.Today);
         var person = slot.Person?.Trim();
+        // Jméno Příjmení everywhere on Robotická operativa, not just the Admin/Modifier printed report
+        // (2026-12-16, user's own ask: "na robotické operativě přidej jméno k příjmení") — FullNames is
+        // now sent to every device for this calendar (RelayDatabase.GetDutyCalendar), so a surname-only
+        // list entry still displays with its first name even before Opicentrum completes it in storage.
+        if (isRobot && person is not null && calendar.FullNames is { } fullNames && fullNames.TryGetValue(person, out var fullName))
+            person = fullName;
         var isMine = calendar.MyName is not null && slot.Person == calendar.MyName;
         var blocked = slot.Kind == "blocked";
         var free = slot.State == "free";
@@ -290,7 +296,11 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
             : blocked ? blockedText
             : "volno k zápisu";
         var tone = pending ? "Pending" : !free ? (isMine ? "Mine" : "Taken") : takenOnOpicentrum ? "Taken" : blocked ? "Blocked" : "Free";
-        var realText = realName is not null ? $"Opicentrum: {realName}" : string.Empty;
+        // Plain name, no "Opicentrum: " label (2026-12-16, user's own ask: "odstranit napis opicentrum
+        // a se jmenem a nech jen jmeno a prijmeni") — and suppressed entirely when takenOnOpicentrum,
+        // since Status above already shows this same name; kept (unlabeled) when the slot's own state
+        // differs from what Opicentrum shows, so a real mismatch is still visible for comparison.
+        var realText = realName is not null && !takenOnOpicentrum ? realName : string.Empty;
 
         // Robotická operativa only: whoever is confirmed on the day records when it ended (on the day itself); Admin/Modifier can correct
         // that on any past day and mark the day as really held (what the printed report lists).

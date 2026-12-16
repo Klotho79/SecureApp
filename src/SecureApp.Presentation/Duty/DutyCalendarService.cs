@@ -16,7 +16,7 @@ public sealed record DutySlot(string Date, string Kind, string? Person, string S
     public DateOnly DateValue => DateOnly.ParseExact(Date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
 }
 
-/// <summary>FullNames (list name → "Jméno Příjmení") is sent to Admin/Modifier on the robot calendar only and feeds the printed report.</summary>
+/// <summary>FullNames (list name → "Jméno Příjmení") is sent to every device on the robot calendar only (2026-12-16: no longer Admin/Modifier-only) — feeds the printed report and the ordinary duty list's display.</summary>
 public sealed record DutyCalendar(long Revision, bool Imported, bool CanManage, string? MyName, int PendingCount, List<DutySlot> Slots, List<string> People,
     Dictionary<string, string>? FullNames = null);
 

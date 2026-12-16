@@ -5,7 +5,7 @@ namespace SecureApp.Relay;
 
 public sealed record DutySlotDto(string Date, string Kind, string? Person, string State, string? Label = null, bool Held = false, string? EndedAt = null);
 
-/// <summary>FullNames (list name → "Jméno Příjmení" of the paired member) is only filled for Admin/Modifier on the robot calendar — it feeds the printed report.</summary>
+/// <summary>FullNames (list name → "Jméno Příjmení" of the paired member) is filled for every device on the robot calendar (2026-12-16: no longer Admin/Modifier-only, so the ordinary duty list shows it too, not just the printed report).</summary>
 public sealed record DutyCalendarDto(long Revision, bool Imported, bool CanManage, string? MyName, int PendingCount, List<DutySlotDto> Slots, List<string> People,
     Dictionary<string, string>? FullNames = null);
 
@@ -272,7 +272,7 @@ public sealed partial class RelayDatabase
         }
 
         Dictionary<string, string>? fullNames = null;
-        if (canManage && calendar == DutyRobot)
+        if (calendar == DutyRobot)
         {
             // An entry already completed from Opicentrum is its own full name; a surname-only one falls back to the paired member's formal name.
             var formalByKey = GetDutyMembers().Where(m => !string.IsNullOrWhiteSpace(m.Member.FormalName))
