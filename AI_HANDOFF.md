@@ -1,6 +1,13 @@
 # AI Handoff
 
-## New: Opicentrum follow-up — plain names, full names for everyone on Robotická operativa, widget marking (2026-12-16, user's own follow-up ask, right after 0.1.71 shipped)
+## Release 0.1.72 (178), 2026-12-16
+
+Released on the user's "Ano vydej". Commit `b8f6095` (version bump + changelog) on top of `84b467e` (the follow-up below, written by a parallel Claude session and fast-forwarded in; it had never been built — I built relay Release/Debug and Android Debug, 0 errors). Built in fresh worktree `C:\wt\r72` (removed afterwards): APK 45,101,566 B (versionCode 178 / 0.1.72, 1,726 entries, `arm64-v8a` only, signer unchanged `6e753928…27c`), Windows zip 67,943,920 B (213 entries, baked `0.1.72.178`). Uploaded with `relay\ops\upload-release.ps1`; SHA-256 round trip on the public endpoint matched for both; `/version` = 178 / 0.1.72.
+
+- **Relay deployed first** (needed: `FullNames` to every device). Thin-image route; rollback image `secureapprelay-secureapp-relay:pre-0.1.72` (= the 0.1.71 relay), DB backup `~/relay.db3.pre-0.1.72` on the Pi (30,117,888 B, copied from `~/SecureApp/relay/SecureApp.Relay/data/relay.db3`). `POST /duty/opicentrum` unauthenticated → 401, unknown route → 404, no fail/exception lines in the log.
+- **Not verified**: no S9+ install / Play Protect check (adb was `unauthorized` for 0.1.71, not retried); widget marking and non-manager `FullNames` display never seen on a real device; the widget ring colours are an unreviewed pick.
+
+## Opicentrum follow-up — plain names, full names for everyone on Robotická operativa, widget marking (2026-12-16, user's own follow-up ask, right after 0.1.71 shipped)
 
 - User: "z odpolednich smen odstranit napis opicentrum a se jmenem a nech jen jmeno a prijmeni, ale to co je na opicentru, zkratka plne jmeno... na roboticke operative pridej jmeno k primeni... porovnej klidne jmena s rozpisem pridej znaceni na wiget a do rozpisu opicentra". Clarified via `AskUserQuestion` on the ambiguous widget part — answer: "Znacka pro robotickou operaci ci odpoledni snenu na wigetu v tydennim rozpisu i mesicnim" (a marker on the widget's own weekly rows and month calendar for a day I'm confirmed on Robotická operativa / Odpolední směny — a real gap, since those two self-signup duty calendars never fed the widget at all; it only ever reads `WorkAssignment`).
 - **Odpolední směny**: `DutyCalendarViewModel.ToItem` — the comparison line no longer says "Opicentrum: {name}", just the plain name, and is now suppressed entirely when it would only repeat the Status line above (the `takenOnOpicentrum` case, i.e. the day is free in the app but Opicentrum already shows someone). Shown (unlabeled) only when the slot's own state differs from what Opicentrum shows — a real mismatch, still worth surfacing.
