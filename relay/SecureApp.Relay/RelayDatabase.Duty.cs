@@ -120,6 +120,7 @@ public sealed partial class RelayDatabase
             """);
         if (!ColumnExists(connection, "duty_log", "calendar"))
             Execute(connection, "ALTER TABLE duty_log ADD COLUMN calendar TEXT NOT NULL DEFAULT 'robot'");
+        InitializeDutyOpicentrum(connection);
     }
 
     public long GetDutyRevision(string calendar = DutyRobot)
@@ -273,16 +274,19 @@ public sealed partial class RelayDatabase
         Dictionary<string, string>? fullNames = null;
         if (canManage && calendar == DutyRobot)
         {
-            // The list holds surnames; the report wants "Jméno Příjmení", which only the paired member's formal name knows.
+            // An entry already completed from Opicentrum is its own full name; a surname-only one falls back to the paired member's formal name.
             var formalByKey = GetDutyMembers().Where(m => !string.IsNullOrWhiteSpace(m.Member.FormalName))
                 .ToDictionary(m => m.Key, m => m.Member.FormalName!.Trim(), StringComparer.Ordinal);
             fullNames = new Dictionary<string, string>(StringComparer.Ordinal);
             using var command = connection.CreateCommand();
-            command.CommandText = "SELECT name, member_key FROM duty_people WHERE member_key IS NOT NULL";
+            command.CommandText = "SELECT name, member_key FROM duty_people";
             using var reader = command.ExecuteReader();
             while (reader.Read())
-                if (formalByKey.TryGetValue(reader.GetString(1), out var formal))
-                    fullNames[reader.GetString(0)] = formal;
+            {
+                var listName = reader.GetString(0);
+                if (!IsSurnameOnly(listName)) fullNames[listName] = listName.Trim();
+                else if (!reader.IsDBNull(1) && formalByKey.TryGetValue(reader.GetString(1), out var formal)) fullNames[listName] = formal;
+            }
         }
 
         return new DutyCalendarDto(GetDutyRevision(connection, calendar), GetDutyMeta(connection, "imported_at") is not null, canManage, myName,
@@ -508,25 +512,43 @@ public sealed partial class RelayDatabase
         var hadCalendar = existing.Count > 0;
         var now = Format(DateTimeOffset.UtcNow);
 
+        var pairings = new Dictionary<string, (string? Key, int Auto)>(StringComparer.Ordinal);
+        using (var command = connection.CreateCommand())
+        {
+            command.Transaction = transaction;
+            command.CommandText = "SELECT name, member_key, auto_paired FROM duty_people";
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+                pairings[reader.GetString(0)] = (reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetInt32(2));
+        }
+
+        // The workbook still says "Dvořák"; the list has since been completed to "Vilém Dvořák" from Opicentrum. A surname that maps to exactly
+        // one completed entry keeps that entry (its pairing and its days), so a re-import never turns the full names back into surnames.
+        var completedBySurname = pairings.Keys.Where(k => !IsSurnameOnly(k)).GroupBy(SurnameOf, StringComparer.Ordinal)
+            .Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
+        string Canonical(string name)
+            => IsSurnameOnly(name) && completedBySurname.TryGetValue(DutyWorkbook.Fold(name.Trim()), out var full) ? full : name;
+
         NonQuery(connection, transaction, "DELETE FROM duty_slots WHERE calendar = 'robot'");
         foreach (var slot in parsed.Slots)
         {
             var iso = Iso(slot.Date);
             existing.TryGetValue(iso, out var old);
             var oldConfirmed = old.State == "confirmed" ? old.Person ?? string.Empty : string.Empty;
+            var slotPerson = string.IsNullOrEmpty(slot.Person) ? slot.Person : Canonical(slot.Person);
 
             string state = "free";
             string? person = null, claimedBy = null, endedAt = null;
             var held = false;
-            if (!string.IsNullOrEmpty(slot.Person))
+            if (!string.IsNullOrEmpty(slotPerson))
             {
                 state = "confirmed";
-                person = slot.Person;
+                person = slotPerson;
                 // A re-import must not wipe what was recorded about days that already happened (same rule as SetDuty: another name drops the end time only).
                 held = old.State == "confirmed" && old.Held;
-                endedAt = old.State == "confirmed" && old.Person == slot.Person ? old.EndedAt : null;
-                if (hadCalendar && oldConfirmed != slot.Person)
-                    LogDuty(connection, transaction, DutyRobot, slot.Date, oldConfirmed, slot.Person, changedBy);
+                endedAt = old.State == "confirmed" && old.Person == slotPerson ? old.EndedAt : null;
+                if (hadCalendar && oldConfirmed != slotPerson)
+                    LogDuty(connection, transaction, DutyRobot, slot.Date, oldConfirmed, slotPerson, changedBy);
             }
             else
             {
@@ -547,21 +569,23 @@ public sealed partial class RelayDatabase
                 ("@h", held ? 1 : 0), ("@e", (object?)endedAt ?? DBNull.Value));
         }
 
-        var pairings = new Dictionary<string, (string? Key, int Auto)>(StringComparer.Ordinal);
-        using (var command = connection.CreateCommand())
-        {
-            command.Transaction = transaction;
-            command.CommandText = "SELECT name, member_key, auto_paired FROM duty_people";
-            using var reader = command.ExecuteReader();
-            while (reader.Read())
-                pairings[reader.GetString(0)] = (reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetInt32(2));
-        }
         NonQuery(connection, transaction, "DELETE FROM duty_people");
-        foreach (var name in parsed.People)
+        foreach (var name in parsed.People.Select(Canonical).Distinct(StringComparer.Ordinal))
         {
             pairings.TryGetValue(name, out var pairing);
             NonQuery(connection, transaction, "INSERT INTO duty_people (name, member_key, auto_paired) VALUES (@n, @k, @a)",
                 ("@n", name), ("@k", (object?)pairing.Key ?? DBNull.Value), ("@a", pairing.Auto));
+        }
+        // People who are only on the afternoon roster (they came from Opicentrum, not from this workbook) must not vanish with the list.
+        foreach (var (name, pairing) in pairings.Where(p => !IsSurnameOnly(p.Key)))
+        {
+            using var used = connection.CreateCommand();
+            used.Transaction = transaction;
+            used.CommandText = "SELECT 1 FROM duty_slots WHERE person = @n LIMIT 1";
+            used.Parameters.AddWithValue("@n", name);
+            if (used.ExecuteScalar() is not null)
+                NonQuery(connection, transaction, "INSERT OR IGNORE INTO duty_people (name, member_key, auto_paired) VALUES (@n, @k, @a)",
+                    ("@n", name), ("@k", (object?)pairing.Key ?? DBNull.Value), ("@a", pairing.Auto));
         }
 
         Execute(connection, transaction, "INSERT INTO duty_meta (key, value) VALUES ('imported_at', @v) ON CONFLICT(key) DO UPDATE SET value = @v", ("@v", now));
@@ -570,6 +594,9 @@ public sealed partial class RelayDatabase
         BumpDutyRevision(connection, transaction, DutyRobot);
         EnsureAfternoonSynced(connection, transaction);
         AutoPairDuty(connection, transaction);
+        var storedNames = LoadOpicentrumNames(connection, transaction);
+        if (storedNames.Count > 0)
+            CompleteDutyNames(connection, transaction, storedNames, ReadDutyMemberInfos(connection, transaction));
         transaction.Commit();
     }
 
@@ -692,27 +719,24 @@ public sealed partial class RelayDatabase
         }
         if (unpaired.Count == 0) return;
 
-        var entries = new List<(string Key, string? LastFormal, HashSet<string> DisplayTokens)>();
-        using (var command = connection.CreateCommand())
-        {
-            command.Transaction = transaction;
-            command.CommandText = "SELECT device_id, display_name, formal_name FROM directory_entries";
-            using var reader = command.ExecuteReader();
-            while (reader.Read())
-            {
-                var id = Guid.Parse(reader.GetString(0));
-                var formal = reader.IsDBNull(2) ? null : DutyTokens(reader.GetString(2)).LastOrDefault();
-                entries.Add((GetMemberEmailInTransaction(connection, transaction, id) ?? $"dev:{id}", formal, DutyTokens(reader.GetString(1)).ToHashSet()));
-            }
-        }
+        var entries = ReadDutyMemberInfos(connection, transaction);
 
         foreach (var name in unpaired)
         {
-            var folded = DutyWorkbook.Fold(name);
+            // A surname-only entry is matched whole; a completed "Jméno Příjmení" one by its surname, with the first name only to tell
+            // two members with the same surname apart. The member's e-mail counts as a match too ("dvorak.vilem@…" is a Dvořák).
+            var surnameOnly = IsSurnameOnly(name);
+            var folded = surnameOnly ? DutyWorkbook.Fold(name) : SurnameOf(name);
             if (folded.Length == 0) continue;
-            var candidates = entries
-                .Where(e => e.LastFormal is not null ? e.LastFormal == folded : e.DisplayTokens.Contains(folded))
-                .Select(e => e.Key).Where(k => !usedKeys.Contains(k)).Distinct().ToList();
+            var matching = entries
+                .Where(e => (e.LastFormal is not null ? e.LastFormal == folded : e.DisplayTokens.Contains(folded)) || e.EmailTokens.Contains(folded))
+                .Where(e => !usedKeys.Contains(e.Key)).ToList();
+            if (!surnameOnly && matching.Select(e => e.Key).Distinct().Count() > 1)
+            {
+                var first = DutyWorkbook.Fold(NameWords(name)[0]);
+                matching = matching.Where(e => e.FormalWords.Contains(first) || e.DisplayTokens.Contains(first) || e.EmailTokens.Contains(first)).ToList();
+            }
+            var candidates = matching.Select(e => e.Key).Distinct().ToList();
             if (candidates.Count != 1) continue;
 
             NonQuery(connection, transaction, "UPDATE duty_people SET member_key = @k, auto_paired = 1 WHERE name = @n AND member_key IS NULL", ("@k", candidates[0]), ("@n", name));

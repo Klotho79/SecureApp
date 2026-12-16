@@ -73,7 +73,7 @@ public partial class DutyCalendarPage : ContentPage, IQueryAttributable
         if (ItemOf(sender) is not { } item) return;
 
         var initial = item.HasEndedAt ? item.EndedAt : DateTime.Now.ToString("HH:mm");
-        var answer = await DisplayPromptAsync($"{item.DayText} — konec operativy", "Čas ve tvaru HH:mm (prázdné pole čas smaže).", "Uložit", "Zrušit", initialValue: initial, maxLength: 5);
+        var answer = await DisplayPromptAsync($"{item.DayText} — konec poslední anestezie", "Čas ve tvaru HH:mm (prázdné pole čas smaže).", "Uložit", "Zrušit", initialValue: initial, maxLength: 5);
         if (answer is null) return;
 
         answer = answer.Trim();

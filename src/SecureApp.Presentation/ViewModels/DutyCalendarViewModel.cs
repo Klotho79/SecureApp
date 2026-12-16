@@ -348,7 +348,7 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
 
     private const string NotConfirmedMessage = "Den už není potvrzený. Seznam je aktualizovaný.";
 
-    /// <summary>"Skončila": records the current time as the end of the operation.</summary>
+    /// <summary>"Konec poslední anestezie": pressed after the last anaesthesia of the day ended; records the current time.</summary>
     public Task<string?> EndNowAsync(DutyDayItem item) => SetEndAsync(item, DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture));
 
     /// <summary>Null/empty time clears the recorded end.</summary>
@@ -388,9 +388,9 @@ public sealed record DutyDayItem(
 
     public bool HasEndedAt => EndedAt.Length > 0;
 
-    public string EndedText => $"Konec operativy: {EndedAt}";
+    public string EndedText => $"Konec poslední anestezie: {EndedAt}";
 
-    public string EditEndText => HasEndedAt ? "Změnit čas" : "Čas konce";
+    public string EditEndText => HasEndedAt ? "Změnit čas" : "Zadat čas";
 
     public string HeldButtonText => Held ? "✓ Proběhla" : "Proběhla";
 }

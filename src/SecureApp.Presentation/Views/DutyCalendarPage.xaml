@@ -36,7 +36,7 @@
                         <Label Text="{Binding EndedText}" FontSize="10" TextColor="Gray" IsVisible="{Binding HasEndedAt}" />
                     </VerticalStackLayout>
                     <FlexLayout Grid.Row="1" Grid.ColumnSpan="2" Wrap="Wrap" JustifyContent="End">
-                        <Button Text="Skončila" FontSize="12" Padding="12,0" HeightRequest="34" Margin="4,0,0,0" IsVisible="{Binding CanEnd}" Clicked="OnEndClicked" />
+                        <Button Text="Konec poslední anestezie" FontSize="12" Padding="12,0" HeightRequest="34" Margin="4,0,0,0" IsVisible="{Binding CanEnd}" Clicked="OnEndClicked" />
                         <Button Text="{Binding EditEndText}" FontSize="12" Padding="12,0" HeightRequest="34" Margin="4,0,0,0" Style="{StaticResource SecondaryButton}" IsVisible="{Binding CanEditEnd}" Clicked="OnEditEndClicked" />
                         <Button Text="{Binding HeldButtonText}" FontSize="12" Padding="12,0" HeightRequest="34" Margin="4,0,0,0" Style="{StaticResource SecondaryButton}" IsVisible="{Binding CanMarkHeld}" Clicked="OnHeldClicked">
                             <Button.Triggers>

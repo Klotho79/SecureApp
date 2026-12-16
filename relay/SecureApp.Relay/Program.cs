@@ -1829,6 +1829,23 @@ app.MapPost("/duty/held", (HttpRequest request, DutyHeldRequest body, RelayDatab
     !TryParseDutyDate(body.Date, out var date) ? Results.BadRequest("Neplatný požadavek.")
         : RunDutyWrite(request, db, registry, true, (_, _) => db.SetDutyHeld(date, body.Held)));
 
+// An Admin/Modifier device posts what it read from Opicentrum (staff names now and then, the month's afternoon column every time); the relay
+// stores the names, completes the list's surnames and makes the afternoon calendar say what Opicentrum says. Idempotent: no change, no push.
+app.MapPost("/duty/opicentrum", (HttpRequest request, DutyOpicentrumRequest body, RelayDatabase db, ConnectionRegistry registry) =>
+{
+    if (!TryGetDeviceAuth(request, db, out var deviceId))
+        return Results.Unauthorized();
+    if (!IsAdminOrModifier(db, deviceId))
+        return Results.StatusCode(StatusCodes.Status403Forbidden);
+    if ((body.Names?.Count ?? 0) > 5000 || (body.Afternoon?.Count ?? 0) > 100)
+        return Results.BadRequest("Neplatný požadavek.");
+
+    var result = db.ApplyDutyOpicentrum(deviceId, body.Names, body.Afternoon);
+    if (result.Changed)
+        PushDutyChanged(db, registry, deviceId);
+    return Results.Ok(result);
+});
+
 app.MapGet("/duty/pairing", (HttpRequest request, RelayDatabase db) =>
 {
     if (!TryGetDeviceAuth(request, db, out var deviceId))

@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.1.71",
+    "code": 177,
+    "date": "16. 12. 2026",
+    "items": [
+      "Robotická operativa: tlačítko pro konec se jmenuje „Konec poslední anestezie“ (mačká se po skončení poslední anestezie), čas jde opravit tlačítkem „Změnit čas“.",
+      "Jména z Opicentra se ukládají na relay a spárují se s členy podle příjmení nebo e-mailu; v seznamu Robotické operativy se příjmení doplní na celé jméno.",
+      "Odpolední směny: zobrazuje se přesně to, co je zapsané na Opicentru (zapsaný se doplní, na Opicentru prázdný potvrzený den se uvolní)."
+    ]
+  },
+  {
     "version": "0.1.70",
     "code": 176,
     "date": "15. 12. 2026",

@@ -237,74 +237,105 @@ public sealed class DutyCalendarService(ISecureVaultKeyStore vault, ITransportSe
         }
     }
 
+    private const string OpicentrumNamesPostedPreference = "duty.opicentrumNamesPostedAt";
+
+    /// <summary>The staff names change rarely and cost several Opicentrum requests, so a device posts them to the relay at most this often.</summary>
+    private static readonly TimeSpan OpicentrumNamesRefresh = TimeSpan.FromHours(12);
+
+    private readonly SemaphoreSlim _afternoonSyncGate = new(1, 1);
+    private volatile bool _afternoonSyncAgain;
+
     /// <summary>
-    /// Two-way sync between the app's own "Odpolední směny" calendar and odpoledky.php's "Sály a ARIM"
-    /// column (2026-12-13, user's own ask — "přepis v apce odpolední směny na ty co jsou na opicentru a
-    /// umožni uživatelům změnu"). Runs only on Admin/Modifier devices (same gate as
-    /// <see cref="MirrorRoboticOperativaToOpicentrumAsync"/> — writing either direction needs that
-    /// device's own edit rights, here against <em>both</em> the relay's <c>duty/set</c>, which is
-    /// manager-only, and Opicentrum).
+    /// Keeps the app's "Odpolední směny" calendar equal to odpoledky.php's "Sály a ARIM" column. Opicentrum is the source of truth
+    /// (2026-12-16, user's own ask — "v odpoledních směnách vyhoď, napiš co je na opicentru a nech jen to co je v opicentru nastavené"):
     ///
-    /// 1) Opicentrum → app: any day still free in the app (<c>kind=open</c>, <c>state=free</c> — never a
-    ///    day someone already claimed, took or is awaiting approval on) whose real "Sály a ARIM" text
-    ///    fuzzy-matches someone on the calendar's own roster is written in directly via <see cref="SetAsync"/>
-    ///    (confirmed immediately, no approval step — same as any other Admin/Modifier edit).
-    /// 2) App → Opicentrum: every confirmed day (whether just auto-filled above, claimed by a member and
-    ///    approved, or set by hand) that changed since the last sync is pushed back out via
-    ///    <see cref="IOpicentrumSyncService.AssignSalyArimAfternoonAsync"/> — the user explicitly asked for
-    ///    this to be bidirectional. Same add-only, best-effort contract as the existing robot-calendar
-    ///    mirror: a login/permission/parsing miss is only logged, never surfaced to the user; a day
-    ///    released back to free on the app side is NOT cleared on Opicentrum (no clear/cancel path there
-    ///    yet, same documented gap as the robot mirror).
+    /// 1) App → Opicentrum, first, so a shift a manager just approved is not mistaken for something Opicentrum "forgot": a confirmed day
+    ///    that changed since this device's last look, is today or later and is not already on Opicentrum is written there via
+    ///    <see cref="IOpicentrumSyncService.AssignSalyArimAfternoonAsync"/> (add-only, best-effort — see <see cref="MirrorRoboticOperativaToOpicentrumAsync"/>).
+    /// 2) The month's real column (and, at most every 12 h, every staff name Opicentrum shows) is posted to the relay's <c>duty/opicentrum</c>.
+    ///    The relay stores the names, completes the surname-only list entries, and sets/frees the days to match — a person missing from the
+    ///    list is added and paired. Nothing here writes day by day, so several manager devices posting the same page change nothing twice.
+    ///
+    /// Runs only on Admin/Modifier devices (the relay endpoint is manager-only; reading Opicentrum needs this device's own login). A day freed in
+    /// the app is therefore re-filled from Opicentrum until it is cleared there too — there is still no clear path into Opicentrum.
     /// </summary>
     private async Task SyncAfternoonWithOpicentrumAsync()
+    {
+        // OnRelayChanged fires for every duty push, including the one this very sync causes; one run at a time, one trailing re-run at most.
+        if (!await _afternoonSyncGate.WaitAsync(0))
+        {
+            _afternoonSyncAgain = true;
+            return;
+        }
+        try
+        {
+            do
+            {
+                _afternoonSyncAgain = false;
+                await SyncAfternoonOnceAsync();
+            }
+            while (_afternoonSyncAgain);
+        }
+        finally
+        {
+            _afternoonSyncGate.Release();
+        }
+    }
+
+    private async Task SyncAfternoonOnceAsync()
     {
         try
         {
             var before = LoadCachedCalendar(Afternoon);
-            var beforeConfirmed = (before?.Slots ?? []).Where(s => s.State == "confirmed" && s.Person is not null)
-                .ToDictionary(s => s.Date, s => s.Person);
-
             var afternoon = await GetCalendarAsync(Afternoon);
             if (afternoon is null) return;
 
             var today = DateOnly.FromDateTime(DateTime.Today);
             var month = new DateOnly(today.Year, today.Month, 1);
-            IReadOnlyDictionary<DateOnly, string> real;
+            IReadOnlyDictionary<DateOnly, string>? real = null;
             try { real = await opicentrumSyncService.FetchSalyArimAfternoonAsync(month); }
             catch (Exception ex)
             {
-                AppLog.Warning(nameof(DutyCalendarService), "fetching Opicentrum Sály a ARIM for the afternoon auto-fill failed", ex);
-                real = new Dictionary<DateOnly, string>();
+                AppLog.Warning(nameof(DutyCalendarService), "fetching Opicentrum Sály a ARIM for the afternoon sync failed", ex);
             }
 
-            var autoFilled = new HashSet<string>();
-            if (real.Count > 0 && afternoon.People.Count > 0)
+            // A device with no earlier copy has nothing to compare against — it only reconciles, it never pushes the whole calendar.
+            if (before is not null)
             {
-                foreach (var slot in afternoon.Slots.Where(s => s.Kind == "open" && s.State == "free"))
+                var beforeConfirmed = before.Slots.Where(s => s.State == "confirmed" && s.Person is not null).ToDictionary(s => s.Date, s => s.Person);
+                var pushed = false;
+                foreach (var slot in afternoon.Slots.Where(s => s.State == "confirmed" && s.Person is not null && s.DateValue >= today))
                 {
-                    if (!real.TryGetValue(slot.DateValue, out var realName) || string.IsNullOrWhiteSpace(realName)) continue;
-                    var matched = afternoon.People.FirstOrDefault(p => OpicentrumParsing.NamesMatch(p, realName));
-                    if (matched is null) continue;
+                    if (beforeConfirmed.TryGetValue(slot.Date, out var oldPerson) && oldPerson == slot.Person) continue;
+                    if (real is not null && real.TryGetValue(slot.DateValue, out var onOpicentrum) && OpicentrumParsing.NamesMatch(onOpicentrum, slot.Person!)) continue;
 
-                    var result = await SetAsync(slot.DateValue, matched, Afternoon);
-                    if (result == DutyActionResult.Ok) autoFilled.Add(slot.Date);
-                    else AppLog.Warning(nameof(DutyCalendarService), $"Opicentrum→afternoon auto-fill for {slot.Date}/{matched} failed: {result}");
+                    var result = await opicentrumSyncService.AssignSalyArimAfternoonAsync(slot.DateValue, slot.Person!);
+                    if (result.Status == Domain.ValueObjects.OpicentrumAfternoonAssignStatus.Success) pushed = true;
+                    else AppLog.Warning(nameof(DutyCalendarService), $"Opicentrum odpoledky Sály a ARIM mirror for {slot.Date}/{slot.Person}: {result.Status} {result.ErrorMessage}");
                 }
-                if (autoFilled.Count > 0)
+                if (pushed)
                 {
-                    var refreshed = await GetCalendarAsync(Afternoon);
-                    if (refreshed is not null) afternoon = refreshed;
+                    try { real = await opicentrumSyncService.FetchSalyArimAfternoonAsync(month); }
+                    catch (Exception ex) { AppLog.Warning(nameof(DutyCalendarService), "re-reading Opicentrum Sály a ARIM after writing failed", ex); }
                 }
             }
 
-            foreach (var slot in afternoon.Slots.Where(s => s.State == "confirmed" && s.Person is not null && !autoFilled.Contains(s.Date)))
+            if (real is null || real.Count == 0) return;
+
+            List<string>? names = null;
+            var namesDue = DateTime.UtcNow - Preferences.Default.Get(OpicentrumNamesPostedPreference, DateTime.MinValue) >= OpicentrumNamesRefresh;
+            if (namesDue)
             {
-                if (beforeConfirmed.TryGetValue(slot.Date, out var oldPerson) && oldPerson == slot.Person) continue;
-                var result = await opicentrumSyncService.AssignSalyArimAfternoonAsync(slot.DateValue, slot.Person!);
-                if (result.Status != Domain.ValueObjects.OpicentrumAfternoonAssignStatus.Success)
-                    AppLog.Warning(nameof(DutyCalendarService), $"Opicentrum odpoledky Sály a ARIM mirror for {slot.Date}/{slot.Person}: {result.Status} {result.ErrorMessage}");
+                try { names = (await opicentrumSyncService.FetchStaffNamesAsync(today)).ToList(); }
+                catch (Exception ex) { AppLog.Warning(nameof(DutyCalendarService), "reading the Opicentrum staff names for the duty list failed", ex); }
             }
+
+            var posted = await PostDateAsync("duty/opicentrum",
+                new { Names = names, Afternoon = real.ToDictionary(r => Iso(r.Key), r => r.Value) }, CancellationToken.None);
+            if (posted == DutyActionResult.Ok && names is { Count: > 0 })
+                Preferences.Default.Set(OpicentrumNamesPostedPreference, DateTime.UtcNow);
+            else if (posted != DutyActionResult.Ok)
+                AppLog.Warning(nameof(DutyCalendarService), $"posting Opicentrum names/afternoon to the relay failed: {posted}");
         }
         catch (Exception ex)
         {
