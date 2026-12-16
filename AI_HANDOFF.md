@@ -1,6 +1,12 @@
 # AI Handoff
 
-## UNRELEASED (after 0.1.70) — not committed, waits for the user's "vydej" (next: 0.1.71 / 177)
+## Release 0.1.71 (177), 2026-12-16
+
+Released on the user's "vydej". Commit `fe11361` on `main` (also `design/unify-page-styles`), pushed to `pi` and `github`. Built in fresh worktree `C:\wt\r71` (removed afterwards): APK 45,097,470 B (versionCode 177 / 0.1.71, 1,726 entries, `arm64-v8a` only, signer unchanged `6e753928…27c`), Windows zip 67,943,530 B (213 entries, baked `0.1.71.177`). Uploaded with `relay\ops\upload-release.ps1`; SHA-256 of `/download/android` and `/download/windows` on the public endpoint matched the local files; both `/version` = 177 / 0.1.71.
+- **Relay deployed FIRST**, again via the thin-image route (full `docker compose build` on the Pi needs the SDK image pull): local `dotnet publish -p:UseAppHost=false` → `~/relay-fast` → `FROM …:pre-opicentrum` + `COPY publish/ /app/` → `docker compose up -d --no-build`. **Rollback image: `secureapprelay-secureapp-relay:pre-opicentrum`** (= the 0.1.70 relay). **DB backup before deploy: `~/relay.db3.pre-0.1.71` on the Pi** (30 MB; the first `duty/opicentrum` post renames `duty_people`/`duty_slots` names, so restoring it undoes that). Verified: container recreated and Up, table `opicentrum_people` exists, `POST /duty/opicentrum` answers 401 unauthenticated (404 would mean old code), no errors in the log. `~/relay-fast` removed.
+- **Not verified:** S9+ install (adb still `unauthorized`), and nothing against live Opicentrum / on a manager device — the first real `duty/opicentrum` post will happen when a manager device on 0.1.71 opens the app or gets a `duty-changed` push. First thing to check afterwards: relay log / `opicentrum_people` row count, the robot list showing "Jméno Příjmení", and that no afternoon day was freed unexpectedly (compare with `~/relay.db3.pre-0.1.71`).
+
+## Details of 0.1.71 (was UNRELEASED)
 
 **1. Button wording (2026-12-16, user's ask: not "time of end" but "pressed after the last anaesthesia", shorter).** Robot day: button "Skončila" → **"Konec poslední anestezie"**, recorded line "Konec poslední anestezie: HH:mm", correction button "Zadat čas" / "Změnit čas" (was "Čas konce"), prompt title "… — konec poslední anestezie". Files: `DutyCalendarPage.xaml`, `DutyCalendarPage.xaml.cs`, `DutyCalendarViewModel.cs`. The shipped 0.1.70 still has the old texts and its changelog entry still says „Skončila“ (not edited, already shipped) — the 0.1.71 changelog entry must mention the rename.
 
