@@ -1000,12 +1000,39 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
         }
         finally
         {
+            lock (SalyArimCacheLock) _salyArimCache = null; // whatever the outcome, the next read of the column must see the page as it is now
             LoginGate.Release();
         }
     }
 
+    /// <summary>
+    /// Odpoledky.php costs a fresh login plus the page, and it is read from several places at once (the Odpolední směny page on every open, month
+    /// change and duty push, and the manager sync that posts it to the relay) — so one read is shared for a short while instead of repeating the
+    /// whole login each time (2026-12-16, user: "načítání robotické a odpolední je pomalé a seká se"). A write drops it (see <see cref="AssignOdpoledkyAsync"/>).
+    /// </summary>
+    private static readonly TimeSpan SalyArimCacheLifetime = TimeSpan.FromSeconds(60);
+    private static readonly object SalyArimCacheLock = new();
+    private static (DateOnly Month, DateTimeOffset FetchedAtUtc, Task<IReadOnlyDictionary<DateOnly, string>> Read)? _salyArimCache;
+
     /// <inheritdoc cref="IOpicentrumSyncService.FetchSalyArimAfternoonAsync"/>
-    public Task<IReadOnlyDictionary<DateOnly, string>> FetchSalyArimAfternoonAsync(DateOnly month, CancellationToken ct = default) =>
+    public Task<IReadOnlyDictionary<DateOnly, string>> FetchSalyArimAfternoonAsync(DateOnly month, CancellationToken ct = default)
+    {
+        var key = new DateOnly(month.Year, month.Month, 1);
+        Task<IReadOnlyDictionary<DateOnly, string>> read;
+        lock (SalyArimCacheLock)
+        {
+            if (_salyArimCache is { } cached && cached.Month == key && DateTimeOffset.UtcNow - cached.FetchedAtUtc < SalyArimCacheLifetime
+                && !cached.Read.IsFaulted && !cached.Read.IsCanceled)
+                return cached.Read;
+
+            // The shared read must not die with the first caller's token — it runs on its own and each caller just stops waiting for it.
+            read = FetchSalyArimAfternoonCoreAsync(month, CancellationToken.None);
+            _salyArimCache = (key, DateTimeOffset.UtcNow, read);
+        }
+        return read.WaitAsync(ct);
+    }
+
+    private Task<IReadOnlyDictionary<DateOnly, string>> FetchSalyArimAfternoonCoreAsync(DateOnly month, CancellationToken ct) =>
         WithSessionAsync(async http =>
         {
             var html = await http.GetStringAsync("odpoledky.php?akce=ukazodpoledky", ct);
@@ -1026,7 +1053,8 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
                 if (cells.Count < 1) continue;
                 var salyArim = cells[0]; // Sály a ARIM, Laloky a cévy, Roboti bonus — same fixed column order as FindOdpoledkyCell.
 
-                result[date] = WebUtility.HtmlDecode(StripTags(salyArim)).Trim();
+                var cellText = WebUtility.HtmlDecode(StripTags(salyArim)).Trim();
+                result[date] = OpicentrumParsing.IsVacantAfternoonCell(cellText) ? string.Empty : cellText; // "VOLNÁ"/"BLOKOVANÁ" mean nobody, not a person called that
             }
             return (IReadOnlyDictionary<DateOnly, string>)result;
         }, ct);

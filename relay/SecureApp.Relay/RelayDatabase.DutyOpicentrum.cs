@@ -227,7 +227,10 @@ public sealed partial class RelayDatabase
                 var current = slot.Value;
                 var before = current.State == "confirmed" ? current.Person ?? string.Empty : string.Empty;
 
-                var hasText = !string.IsNullOrWhiteSpace(text) && text.Any(char.IsLetter);
+                // "VOLNÁ" (open) and "BLOKOVANÁ" (closed) are the page's own wording for a cell nobody is on — current clients send "" for them, older ones send the word.
+                var folded = DutyWorkbook.Fold(text ?? string.Empty).Trim();
+                var hasText = !string.IsNullOrWhiteSpace(text) && text.Any(char.IsLetter)
+                    && !folded.Equals("volna", StringComparison.OrdinalIgnoreCase) && !folded.StartsWith("blokovan", StringComparison.OrdinalIgnoreCase);
                 if (!hasText)
                 {
                     // Nobody on Opicentrum. Only a confirmed open day is freed (never a request still awaiting approval, never a weekend someone set by hand),

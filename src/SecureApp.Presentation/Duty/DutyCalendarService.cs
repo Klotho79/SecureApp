@@ -244,6 +244,20 @@ public sealed class DutyCalendarService(ISecureVaultKeyStore vault, ITransportSe
 
     private readonly SemaphoreSlim _afternoonSyncGate = new(1, 1);
     private volatile bool _afternoonSyncAgain;
+    private DateTime _lastOpenSyncUtc = DateTime.MinValue;
+
+    /// <summary>
+    /// Admin/Modifier opened Robotická operativa or Odpolední směny: reconcile with Opicentrum now instead of waiting for some later duty push
+    /// (2026-12-16, user: days still showed a test name instead of what Opicentrum has — without a push nothing ever ran the sync).
+    /// Throttled, so reopening the page or flipping months does not repeat the whole round trip.
+    /// </summary>
+    public void RequestOpicentrumSync()
+    {
+        var now = DateTime.UtcNow;
+        if (now - _lastOpenSyncUtc < TimeSpan.FromSeconds(45)) return;
+        _lastOpenSyncUtc = now;
+        _ = SyncAfternoonWithOpicentrumAsync();
+    }
 
     /// <summary>
     /// Keeps the app's "Odpolední směny" calendar equal to odpoledky.php's "Sály a ARIM" column. Opicentrum is the source of truth

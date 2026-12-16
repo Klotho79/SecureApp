@@ -151,6 +151,8 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
 
             if (IsRobot && _calendar is { CanManage: true, Imported: true })
                 _ = RefreshWorkbookTextAsync();
+            if (_calendar is { CanManage: true, Imported: true })
+                _service.RequestOpicentrumSync();
         }
         catch (Exception ex)
         {
@@ -251,14 +253,32 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
             : "Nejste spárováni se jménem v kalendáři — zapsat se zatím nemůžete. Požádejte Admina nebo Modifiera o spárování.";
 
         MonthTitle = _month.ToDateTime(TimeOnly.MinValue).ToString("MMMM yyyy", Czech);
-        Days = new ObservableCollection<DutyDayItem>(calendar.Slots
+        // A month is ~31 cards of ~25 views each, and Rebuild runs several times per open (cache, relay, Opicentrum text, every push) —
+        // so only the days that really changed are replaced; an unchanged refresh costs the UI nothing (2026-12-16, user: "seká se").
+        Days = Reconcile(Days, calendar.Slots
             .Where(s => s.DateValue.Year == _month.Year && s.DateValue.Month == _month.Month)
-            .Select(s => ToItem(s, calendar, IsRobot, realAfternoon: IsRobot ? null : _realAfternoon)));
+            .Select(s => ToItem(s, calendar, IsRobot, realAfternoon: IsRobot ? null : _realAfternoon)).ToList());
 
         var pending = calendar.Slots.Where(s => s.State == "pending").Select(s => ToItem(s, calendar, IsRobot, includeMonth: true)).ToList();
-        PendingItems = new ObservableCollection<DutyDayItem>(calendar.CanManage ? pending : []);
+        PendingItems = Reconcile(PendingItems, calendar.CanManage ? pending : []);
         HasPending = calendar.CanManage && pending.Count > 0;
         PendingTitle = $"Ke schválení ({pending.Count})";
+    }
+
+    /// <summary>
+    /// Brings <paramref name="current"/> to <paramref name="wanted"/> and returns the collection to bind. Same length (the usual refresh of the
+    /// same month): only the items that differ are swapped in place, so the layout keeps every untouched card. Different length (month change,
+    /// first load): a fresh collection, as before.
+    /// </summary>
+    private static ObservableCollection<DutyDayItem> Reconcile(ObservableCollection<DutyDayItem> current, IReadOnlyList<DutyDayItem> wanted)
+    {
+        if (current.Count != wanted.Count || wanted.Count == 0 || current.Zip(wanted).Any(p => p.First.Date != p.Second.Date))
+            return new ObservableCollection<DutyDayItem>(wanted);
+
+        for (var i = 0; i < wanted.Count; i++)
+            if (!current[i].Equals(wanted[i]))
+                current[i] = wanted[i];
+        return current;
     }
 
     private static bool IsWeekend(DateOnly date) => date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;

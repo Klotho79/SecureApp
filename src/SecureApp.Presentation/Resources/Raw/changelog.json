@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.1.73",
+    "code": 179,
+    "date": "16. 12. 2026",
+    "items": [
+      "Odpolední směny: „VOLNÁ“ a „BLOKOVANÁ“ z Opicentra už se nebere jako jméno; volný den zůstane volný a zastaralý zápis se uvolní.",
+      "Admin a Modifier: při otevření Robotické operativy nebo Odpoledních směn se jména a odpolední sloupec z Opicentra hned porovnají a opraví, nečeká se na další změnu.",
+      "Rychlejší a plynulejší načítání Robotické operativy a Odpoledních směn."
+    ]
+  },
+  {
     "version": "0.1.72",
     "code": 178,
     "date": "16. 12. 2026",

@@ -193,6 +193,17 @@ internal static partial class OpicentrumParsing
         return words.Length == 0 ? personName.Trim() : words[^1] + " " + string.Join(' ', words[..^1]);
     }
 
+    /// <summary>
+    /// What odpoledky.php writes in a cell nobody is on: "VOLNÁ" for an open day, "BLOKOVANÁ" for a closed one (seen live 2026-12-10). Those are
+    /// the page's wording, not a person — a cell is "nobody" when it is empty or starts with one of them.
+    /// </summary>
+    public static bool IsVacantAfternoonCell(string? text)
+    {
+        var normalized = NormalizeName(text ?? string.Empty);
+        // "volna" only as the whole cell: a person can be called Volná/Volný, so a name that merely starts that way must stay a name.
+        return normalized.Length == 0 || normalized == "volna" || normalized.StartsWith("blokovan", StringComparison.Ordinal);
+    }
+
     /// <summary>Lowercases, drops academic titles, strips diacritics, and collapses every run of any Unicode whitespace (incl. the U+00A0 a decoded <c>&amp;nbsp;</c> leaves behind) to one plain space.</summary>
     public static string NormalizeName(string value)
     {
