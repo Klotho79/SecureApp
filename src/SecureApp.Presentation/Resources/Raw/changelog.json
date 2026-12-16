@@ -1,5 +1,15 @@
 [
   {
+    "version": "0.1.72",
+    "code": 178,
+    "date": "16. 12. 2026",
+    "items": [
+      "Robotická operativa: jména ve tvaru „Jméno Příjmení“ vidí všichni členové, ne jen Admin a Modifier.",
+      "Odpolední směny: bez popisku „Opicentrum:“, zobrazí se jen jméno a příjmení z Opicentra.",
+      "Widget: den, kdy jste zapsaní na Robotickou operativu nebo Odpolední směnu, je označený v týdenním přehledu i v měsíčním kalendáři."
+    ]
+  },
+  {
     "version": "0.1.71",
     "code": 177,
     "date": "16. 12. 2026",
