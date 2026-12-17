@@ -1,5 +1,13 @@
 # AI Handoff
 
+## Release 0.1.75 (181), 2026-12-17 — sign-up without approval, two-way duty sync, contact editing (commit 25b2a0c)
+
+Released on the user's "Vydej". Includes the three sections below (their "NOT committed / NOT released / NOT deployed" notes are now done) and the left-in-app rule: Opicentrum cannot sign anybody off (user has asked Opicentrum for it), only swap, so a name left in the app is remembered (`opicentrum_seen.left_in_app`), is not put back, the free day shows "volno po: X" and somebody else may take it.
+- Relay redeployed first (`docker compose build && up -d`); rollback image `secureapprelay-secureapp-relay:pre-0.1.75`, DB backup `~/relay.db3.pre-0.1.75`. Unauthenticated `POST /duty/opicentrum` → 401, no fail lines.
+- APK 45,142,526 B (1,726 entries, arm64-v8a, signer unchanged `6e753928…27c`), SHA-256 `33750B10…2368`; Windows zip 67,985,822 B (213), SHA-256 `FAF16F60…1F67`. Round trip via the public endpoint matched.
+- **Not verified**: anything against the live Opicentrum (`obsaditodpoledku` never exercised), any screen on a device (S9+ adb unauthorized).
+- **To check after first use**: metrics `duty.opicentrum-post` (robot count, push) and `opicentrum.odpoledky-actions` (is there a sign-off command); December robot days after the first reconciliation.
+- **Open**: the Android invitation flow does not carry the invited person's name (member appears under the phone's name); `/join` shows a self-signed certificate warning.
 ## Sign-up without approval, two-way Opicentrum sync, contact editing (2026-12-17, NOT committed, NOT released, relay NOT deployed)
 
 User: Admin/Modifier add and edit private contacts; a change in robot duty (app or Opicentrum) shows everywhere (xlsx, Opicentrum, app) at once; a regular user only takes free days or removes themselves; signing up needs no approval.
