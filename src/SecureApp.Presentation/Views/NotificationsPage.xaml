@@ -79,7 +79,10 @@
             <Border Style="{StaticResource CardBorder}" IsVisible="{Binding CanSeeRoomStatus}">
                 <VerticalStackLayout Spacing="14">
                     <Grid ColumnDefinitions="*,Auto">
-                        <Label Grid.Column="0" Text="🏥 Stav mého sálu" Style="{StaticResource SectionHeader}" Margin="0" VerticalOptions="Center" />
+                        <VerticalStackLayout Grid.Column="0" Spacing="2" VerticalOptions="Center">
+                            <Label Text="🏥 Stav pracoviště" Style="{StaticResource SectionHeader}" Margin="0" />
+                            <Label Text="{Binding TodaySummaryText}" FontSize="11" LineBreakMode="TailTruncation" TextColor="{DynamicResource ThemeAccentStrong}" IsVisible="{Binding HasTodaySummary}" />
+                        </VerticalStackLayout>
                         <Button Grid.Column="1" Text="Vše ›" Style="{StaticResource SecondaryButton}" FontSize="10" Padding="12,0" MinimumHeightRequest="32" MinimumWidthRequest="0" Clicked="OnRoomStatusClicked" />
                     </Grid>
 
@@ -89,8 +92,8 @@
                                 <!-- Compact row only — name + current-status badge. Tap opens the full
                                      tile-grid picker as a page-level overlay dialog (see the Grid at the
                                      end of this page), so this card stays small on the dashboard.
-                                     When HasAssignment is false (no qualifying sál today), the name is
-                                     hidden and only the "Nezařazen na sále" badge shows.
+                                     The name shows only with several sály (ShowName); a single one is already
+                                     named under the card title.
                                      BackgroundColor="Transparent" (2026-10-22 bugfix) — without an
                                      explicit background a Grid's own GestureRecognizers only fire where
                                      an opaque child actually covers the hit point, so only the status
@@ -101,16 +104,15 @@
                                             Command="{Binding Source={RelativeSource AncestorType={x:Type vm:NotificationsViewModel}}, Path=ToggleRoomStatusPickerCommand}"
                                             CommandParameter="{Binding .}" />
                                     </Grid.GestureRecognizers>
-                                    <Label Grid.Column="0" Text="{Binding WorkplaceName}" FontSize="12.5" FontAttributes="Bold" VerticalOptions="Center" IsVisible="{Binding HasAssignment}" />
+                                    <Label Grid.Column="0" Text="{Binding WorkplaceName}" FontSize="12.5" FontAttributes="Bold" VerticalOptions="Center" IsVisible="{Binding ShowName}" />
 
                                     <!-- Current-status badge — color-coded, same tokens as the picker dialog's tiles. -->
                                     <Border Grid.Column="1" Padding="10,5" StrokeThickness="0" StrokeShape="RoundRectangle 999" HorizontalOptions="End"
-                                            BackgroundColor="{DynamicResource ThemeSurfaceAlt}"
-                                            IsVisible="{Binding HasCurrentStatus}">
+                                            BackgroundColor="{DynamicResource ThemeSurfaceAlt}">
                                         <HorizontalStackLayout Spacing="6">
                                             <BoxView WidthRequest="6" HeightRequest="6" CornerRadius="3" VerticalOptions="Center"
                                                      Color="{AppThemeBinding Light={StaticResource Gray300}, Dark={StaticResource Gray400}}" x:Name="BadgeDot" />
-                                            <Label Text="{Binding CurrentStatus}" FontSize="10.5" FontAttributes="Bold" VerticalOptions="Center"
+                                            <Label Text="{Binding BadgeText}" FontSize="10.5" FontAttributes="Bold" VerticalOptions="Center"
                                                    TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}" x:Name="BadgeLabel" />
                                         </HorizontalStackLayout>
                                         <Border.Triggers>
@@ -234,8 +236,8 @@
                                 <Path  Data="M7,13C8.66,13 10,11.66 10,10C10,8.34 8.66,7 7,7C5.34,7 4,8.34 4,10C4,11.66 5.34,13 7,13ZM19,7H11V14H3V5H1V20H3V17H21V20H23V11C23,8.79 21.21,7 19,7Z" Fill="{DynamicResource ThemeAccentStrong}" Aspect="Uniform" WidthRequest="28" HeightRequest="28" HorizontalOptions="Center" VerticalOptions="Center" />
                             </Border>
                             <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
-                                <Label Text="Stav mého sálu" Style="{StaticResource SectionHeader}" Margin="0" />
-                                <Label Text="{Binding TodaySummaryText}" FontSize="10.5" LineBreakMode="TailTruncation" TextColor="{DynamicResource ThemeAccentStrong}" />
+                                <Label Text="Stav pracoviště" Style="{StaticResource SectionHeader}" Margin="0" />
+                                <Label Text="{Binding TodaySummaryText}" FontSize="10.5" LineBreakMode="TailTruncation" TextColor="{DynamicResource ThemeAccentStrong}" IsVisible="{Binding HasTodaySummary}" />
                             </VerticalStackLayout>
                             <Button Grid.Column="2" Text="›" Style="{StaticResource PillButton}" FontSize="18" Padding="8,0" MinimumHeightRequest="38" MinimumWidthRequest="0" Clicked="OnRoomStatusClicked" SemanticProperties.Hint="Otevřít tabuli sálů" />
                         </Grid>
@@ -244,9 +246,9 @@
                                 <DataTemplate x:DataType="vm:MyRoomStatusItem">
                                     <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="3" Padding="0,4" BackgroundColor="Transparent">
                                         <Grid.GestureRecognizers><TapGestureRecognizer Command="{Binding Source={RelativeSource AncestorType={x:Type vm:NotificationsViewModel}}, Path=ToggleRoomStatusPickerCommand}" CommandParameter="{Binding .}" /></Grid.GestureRecognizers>
-                                        <Label Grid.Column="0" Text="{Binding WorkplaceName}" FontSize="11.5" FontAttributes="Bold" VerticalOptions="Center" IsVisible="{Binding HasAssignment}" />
-                                        <Border Grid.Column="1" Padding="9,4" StrokeThickness="0" StrokeShape="RoundRectangle 999" HorizontalOptions="End" BackgroundColor="{DynamicResource ThemeSurfaceAlt}" IsVisible="{Binding HasCurrentStatus}">
-                                            <HorizontalStackLayout Spacing="6"><BoxView WidthRequest="6" HeightRequest="6" CornerRadius="3" Color="{AppThemeBinding Light={StaticResource Success}, Dark={StaticResource SuccessDark}}" VerticalOptions="Center" /><Label Text="{Binding CurrentStatus}" FontSize="10" FontAttributes="Bold" VerticalOptions="Center" /></HorizontalStackLayout>
+                                        <Label Grid.Column="0" Text="{Binding WorkplaceName}" FontSize="11.5" FontAttributes="Bold" VerticalOptions="Center" IsVisible="{Binding ShowName}" />
+                                        <Border Grid.Column="1" Padding="9,4" StrokeThickness="0" StrokeShape="RoundRectangle 999" HorizontalOptions="End" BackgroundColor="{DynamicResource ThemeSurfaceAlt}">
+                                            <HorizontalStackLayout Spacing="6"><BoxView WidthRequest="6" HeightRequest="6" CornerRadius="3" Color="{AppThemeBinding Light={StaticResource Success}, Dark={StaticResource SuccessDark}}" VerticalOptions="Center" /><Label Text="{Binding BadgeText}" FontSize="10" FontAttributes="Bold" VerticalOptions="Center" /></HorizontalStackLayout>
                                         </Border>
                                         <Label Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding NoteText}" FontSize="10" LineBreakMode="WordWrap" TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}" IsVisible="{Binding HasNote}" />
                                     </Grid>
@@ -256,7 +258,6 @@
                     </VerticalStackLayout>
                 </Border>
 
-                <Label Text="Pracovní zkratky" Style="{StaticResource SectionHeader}" Margin="2,2,0,0" />
                 <VerticalStackLayout Spacing="7">
                     <Border Style="{StaticResource CardBorder}" Margin="0" Padding="11,10" IsVisible="{Binding CanSeeOpicentrumBoard}">
                         <Border.GestureRecognizers><TapGestureRecognizer Tapped="OnOpicentrumBoardClicked" /></Border.GestureRecognizers>

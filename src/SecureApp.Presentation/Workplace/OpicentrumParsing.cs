@@ -147,7 +147,7 @@ internal static partial class OpicentrumParsing
 
             var names = CleanText(ShiftCodeSuffixRegex().Replace(chunk, " "))
                 .Split(';')
-                .Select(n => n.Trim())
+                .Select(n => TrailingShiftTagRegex().Replace(n.Trim(), string.Empty))
                 .Where(n => n.Any(char.IsLetter)) // a closed day (holiday) reads "--", which is not a person
                 .ToList();
 
@@ -250,6 +250,10 @@ internal static partial class OpicentrumParsing
     /// </summary>
     [GeneratedRegex(@"datumupravovany=(?<date>\d{8});\s*osoba=(?<osoba>\d+)(?:;\s*sal1=(?<sal1>\d+))?")]
     private static partial Regex PersonAttributeRegex();
+
+    /// <summary>A shift tag left after a name ("Nikol Trněná O1"), bold or not; it breaks matching the name to a contact.</summary>
+    [GeneratedRegex(@"(?:\s+\p{Lu}{1,2}\d{1,2})+$")]
+    private static partial Regex TrailingShiftTagRegex();
 
     /// <summary>The bold shift code after a name ("&amp;nbsp;&lt;b&gt;S6&lt;/b&gt;").</summary>
     [GeneratedRegex(@"<b>\s*S\d{1,2}\s*</b>", RegexOptions.IgnoreCase)]

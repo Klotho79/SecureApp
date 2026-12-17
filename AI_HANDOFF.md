@@ -1,5 +1,35 @@
 # AI Handoff
 
+## Sign-up without approval, two-way Opicentrum sync, contact editing (2026-12-17, NOT committed, NOT released, relay NOT deployed)
+
+User: Admin/Modifier add and edit private contacts; a change in robot duty (app or Opicentrum) shows everywhere (xlsx, Opicentrum, app) at once; a regular user only takes free days or removes themselves; signing up needs no approval.
+- **Sign-up**: `ClaimDuty` is always `confirmed` (logged). A regular user cannot take a past day. `ReleaseDuty` lets them leave their own request or own confirmed day (today or later, no end time / held mark). Others' days stay manager-only (already enforced server-side). The app confirms before leaving a confirmed day.
+- **Sync (both calendars)**: `RelayDatabase.DutyOpicentrum.ApplyOpicentrumColumn` + table `opicentrum_seen`. First pass per calendar: Opicentrum is the base, empty days included (not weekends set by hand, not days touched <10 min ago, not held). Later: only what changed moves; app changes come back as `Push` for the posting device to write (`Request.Robot` is new; `Response.Push`). Replaces the old afternoon "clear if empty after 10 min" and the client-side diff push.
+- **Client**: `DutyCalendarService` (writer's own change synced at once, `FetchRoboticOperativaAsync`, sync on resume and every 10 min in the sweep on manager devices).
+- **Contacts**: `AddContactPage` is add/edit (query `id` / `arim=1`), E-mail field; ✏ on every row, ➕ in the ARIM section.
+- **Every user writes to Opicentrum** (user: what the account may do is Opicentrum's business): after claim/confirm/set the writing device sends it under its own login (`DutyCalendarService.WriteDayToOpicentrumAsync`); no picker for the account + account name = person → `akce=obsaditodpoledku`. No app-side rule about who may overwrite what (user: leave the policy to Opicentrum). The robot page now also shows Opicentrum names, so a day taken there is not offered. Manager devices remain the retry path and do the Opicentrum→app direction.
+- **Limits**: nothing clears a name on Opicentrum (no known command; event `opicentrum.odpoledky-actions` logs which `akce=` the page offers — check metrics after release); only the current month is readable. `obsaditodpoledku` has never been exercised live.
+- **Verified**: throwaway-DB harness, 26 checks pass (sync both calendars, regular-user permissions). Not tried against real Opicentrum or on a device.
+- **Compatibility**: the relay alone can be deployed with 0.1.74 clients (they ignore `Push` and keep their own afternoon push).
+
+## Nástěnka "Stav pracoviště" (2026-12-17, NOT committed, NOT released)
+
+User's ask: rename "Stav mého sálu", name the sál once under the title, drop the "Pracovní zkratky" heading.
+- `NotificationsViewModel.RoomStatus.cs`, `NotificationsViewModel.cs`, `Views\NotificationsPage.xaml` (both layouts; classic got the same subtitle).
+- Subtitle "Sál oční"; the row shows the sál name only when there are several sály (`ShowName`), and the same sál twice a day is one row. A single row with no status shows "Nezařazen" so it stays tappable.
+- Data: Kosa Norbert got phone +421949632721 in the relay's `shared_contacts` (direct DB update). "Trněná Nikol" already had 722129560. Repiščáková Veronika got +421911223346 the same way; no ARIM contact is without a phone now.
+- Widget: names no longer keep the shift tag ("Nikol Trněná O1") — `OpicentrumParsing.ExtractPeople` strips trailing tags, so the contact/phone match works. Cached roster refreshes on the next Opicentrum sync.
+- Not verified visually on any device.
+
+## Robotická operativa — surname-only names not completed (2026-12-17, NOT committed, NOT deployed)
+
+User: "ne všichni se na robotické vypisují s plným jménem (Baráková)… měl jsi spárovat podle lidí z Opicentra". Relay-only fix in `relay\SecureApp.Relay\RelayDatabase.DutyOpicentrum.cs`, no client change.
+- **Cause 1**: the staff-name read stores duty-tagged duplicates ("Leona Baráková O1"), so one surname had two candidates and was skipped. Words containing a digit are now dropped, also when reading already-stored rows.
+- **Cause 2**: when the full name was already a list entry next to the bare surname, completion skipped it. The two are now merged (days, pairing), unless paired to different members.
+- **Also**: fallback for a silent "h" ("Erlichová" → "Barbara Ehrlichová"), used only when no exact surname matches.
+- **Verified** on a copy of the live duty tables: 15 surname-only entries → 0, 25 robot days completed, no orphaned days, second run = no change.
+- **To do**: deploy the relay (on the user's OK); names change on the next manager post (opening Robotická/Odpolední).
+
 ## Release 0.1.74 (180), 2026-12-16 — afternoon column works without the staff-name read (commit 9e6592b)
 
 Released on the user's "Vydej". Relay deployed (DLL SHA-256 in container = local `713AEB73…C5754`; unauthenticated `POST /duty/opicentrum` → 401, unknown route → 404, no fail lines). APK 45,105,662 B, 180 / 0.1.74, 1,726 entries, arm64-v8a, signer `6e753928…27c`. Windows zip 67,948,734 B, 213 entries, baked `0.1.74.180`. SHA-256 round trip via `https://212.111.15.246/download/{android,windows}` matched (APK `8B943BE3…FA656`, zip `0A219FDA…E9F3`). Rollback: image `secureapprelay-secureapp-relay:pre-0.1.74`, DB backup `~/relay.db3.pre-0.1.74` (30,265,344 B). **Not yet verified**: that the next manager post actually rewrites afternoon 2026-12-01/02 (needs a manager device to open Odpolední směny); S9+ not installed (adb unauthorized earlier).

@@ -5,12 +5,12 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
     xmlns:vm="clr-namespace:SecureApp.Presentation.ViewModels"
     x:DataType="vm:AddContactViewModel"
-    Title="Přidat kontakt">
+    Title="{Binding PageTitleText}">
 
     <ScrollView>
         <VerticalStackLayout Padding="20" Spacing="10">
 
-            <Label Text="Přidává se do sdíleného firemního seznamu — uvidí ho celá komunita." FontSize="9.5" TextColor="Gray" />
+            <Label Text="{Binding HintText}" FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
             <Label Text="{Binding ErrorMessage}" IsVisible="{Binding HasErrorMessage}" TextColor="{AppThemeBinding Light={StaticResource Danger}, Dark={StaticResource DangerDark}}" LineBreakMode="WordWrap" />
 
             <Label Text="Jméno" Style="{StaticResource SectionHeader}" />
@@ -19,8 +19,11 @@
             <Label Text="Klapka / telefon" Style="{StaticResource SectionHeader}" />
             <Entry Text="{Binding Phone}" Placeholder="Např. 2280 nebo 777 123 456 (víc čísel oddělte čárkou)" Keyboard="Telephone" />
 
-            <Label Text="Poznámka" Style="{StaticResource SectionHeader}" />
-            <Editor Text="{Binding Note}" Placeholder="Nepovinné" HeightRequest="70" />
+            <Label Text="E-mail" Style="{StaticResource SectionHeader}" />
+            <Entry Text="{Binding Email}" Placeholder="Nepovinné" Keyboard="Email" />
+
+            <Label Text="Poznámka" Style="{StaticResource SectionHeader}" IsVisible="{Binding ShowNote}" />
+            <Editor Text="{Binding Note}" Placeholder="Nepovinné" HeightRequest="70" IsVisible="{Binding ShowNote}" />
 
             <Button Text="Uložit" Command="{Binding SaveCommand}" IsEnabled="{Binding CanSave}" Margin="0,12,0,0" />
 

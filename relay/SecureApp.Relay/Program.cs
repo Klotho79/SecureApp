@@ -1837,10 +1837,10 @@ app.MapPost("/duty/opicentrum", (HttpRequest request, DutyOpicentrumRequest body
         return Results.Unauthorized();
     if (!IsAdminOrModifier(db, deviceId))
         return Results.StatusCode(StatusCodes.Status403Forbidden);
-    if ((body.Names?.Count ?? 0) > 5000 || (body.Afternoon?.Count ?? 0) > 100)
+    if ((body.Names?.Count ?? 0) > 5000 || (body.Afternoon?.Count ?? 0) > 100 || (body.Robot?.Count ?? 0) > 100)
         return Results.BadRequest("Neplatný požadavek.");
 
-    var result = db.ApplyDutyOpicentrum(deviceId, body.Names, body.Afternoon);
+    var result = db.ApplyDutyOpicentrum(deviceId, body.Names, body.Afternoon, body.Robot);
     if (result.Changed)
         PushDutyChanged(db, registry, deviceId);
     return Results.Ok(result);

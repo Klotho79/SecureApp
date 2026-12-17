@@ -166,7 +166,7 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
             IsLoading = false;
         }
 
-        if (!IsRobot) _ = LoadRealAfternoonAsync();
+        _ = LoadRealAfternoonAsync();
     }
 
     /// <summary>
@@ -188,7 +188,9 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
         }
         try
         {
-            _realAfternoon = await _opicentrumSync.FetchSalyArimAfternoonAsync(_month);
+            _realAfternoon = IsRobot
+                ? await _opicentrumSync.FetchRoboticOperativaAsync(_month)
+                : await _opicentrumSync.FetchSalyArimAfternoonAsync(_month);
         }
         catch
         {
@@ -222,7 +224,7 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
         }
         _month = target;
         Rebuild();
-        if (!IsRobot) _ = LoadRealAfternoonAsync();
+        _ = LoadRealAfternoonAsync();
     }
 
     private void Rebuild()
@@ -257,7 +259,7 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
         // so only the days that really changed are replaced; an unchanged refresh costs the UI nothing (2026-12-16, user: "seká se").
         Days = Reconcile(Days, calendar.Slots
             .Where(s => s.DateValue.Year == _month.Year && s.DateValue.Month == _month.Month)
-            .Select(s => ToItem(s, calendar, IsRobot, realAfternoon: IsRobot ? null : _realAfternoon)).ToList());
+            .Select(s => ToItem(s, calendar, IsRobot, realAfternoon: _realAfternoon)).ToList());
 
         var pending = calendar.Slots.Where(s => s.State == "pending").Select(s => ToItem(s, calendar, IsRobot, includeMonth: true)).ToList();
         PendingItems = Reconcile(PendingItems, calendar.CanManage ? pending : []);
@@ -304,7 +306,10 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
         // it into the app's own calendar (manager device not yet run, or the real name matching nobody on
         // this calendar's roster) — the user didn't want a day to still look free-to-claim once Opicentrum
         // already has someone on it (2026-12-13, user's own ask).
-        var takenOnOpicentrum = free && !blocked && realName is not null;
+        // Except somebody who left in the app: Opicentrum cannot sign them off, only swap them, so the day is open to take.
+        var leftName = free ? slot.LeftOnOpicentrum : null;
+        var takenOnOpicentrum = free && !blocked && realName is not null
+            && !(leftName is not null && Workplace.OpicentrumParsing.NamesMatch(realName, leftName));
 
         var dayText = date.ToDateTime(TimeOnly.MinValue).ToString(includeMonth ? "ddd d. M." : "ddd d.", Czech);
         // The specialty belongs to the weekday, so it shows on every robot day, free or blocked (a holiday still says which specialty it would have been).
@@ -314,13 +319,14 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
             : !free ? person ?? string.Empty
             : takenOnOpicentrum ? realName!
             : blocked ? blockedText
+            : leftName is not null ? $"volno po: {leftName}"
             : "volno k zápisu";
         var tone = pending ? "Pending" : !free ? (isMine ? "Mine" : "Taken") : takenOnOpicentrum ? "Taken" : blocked ? "Blocked" : "Free";
         // Plain name, no "Opicentrum: " label (2026-12-16, user's own ask: "odstranit napis opicentrum
         // a se jmenem a nech jen jmeno a prijmeni") — and suppressed entirely when takenOnOpicentrum,
         // since Status above already shows this same name; kept (unlabeled) when the slot's own state
         // differs from what Opicentrum shows, so a real mismatch is still visible for comparison.
-        var realText = realName is not null && !takenOnOpicentrum ? realName : string.Empty;
+        var realText = realName is not null && !takenOnOpicentrum && !Workplace.OpicentrumParsing.NamesMatch(realName, person ?? leftName ?? string.Empty) ? realName : string.Empty;
 
         // Robotická operativa only: whoever is confirmed on the day records when it ended (on the day itself); Admin/Modifier can correct
         // that on any past day and mark the day as really held (what the printed report lists).
@@ -329,14 +335,19 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
         var mineToday = confirmed && isMine && date == today;
         var canEnd = mineToday && endedAt.Length == 0;
 
+        // Everyone may take themselves off a confirmed day that is still ahead; other people's days stay with Admin/Modifier (relay enforces it).
+        var canLeave = !manage && isMine && slot.State == "confirmed" && date >= today && !slot.Held && endedAt.Length == 0;
+
         return new DutyDayItem(
             date, dayText, specialty, status, tone,
-            CanClaim: free && !blocked && !takenOnOpicentrum && calendar.MyName is not null,
-            CanRelease: pending && (isMine || manage),
+            CanClaim: free && !blocked && !takenOnOpicentrum && calendar.MyName is not null && (manage || date >= today),
+            CanRelease: (pending && (isMine || manage)) || canLeave,
             ReleaseText: isMine ? "Odepsat se" : "Odmítnout",
             CanConfirm: pending && manage,
             CanEdit: manage,
             OpicentrumRealText: realText,
+            LeaveWarning: !canLeave ? string.Empty
+                : "Opicentrum zatím neumí odepsat: jméno tam zůstane, dokud si den nevezme někdo jiný (tím se vymění).",
             CanEnd: canEnd,
             CanEditEnd: confirmed && !canEnd && (mineToday || (manage && date <= today)),
             EndedAt: endedAt,
@@ -411,7 +422,7 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
 public sealed record DutyDayItem(
     DateOnly Date, string DayText, string Specialty, string Status, string Tone,
     bool CanClaim, bool CanRelease, string ReleaseText, bool CanConfirm, bool CanEdit,
-    string OpicentrumRealText = "",
+    string OpicentrumRealText = "", string LeaveWarning = "",
     bool CanEnd = false, bool CanEditEnd = false, string EndedAt = "", bool CanMarkHeld = false, bool Held = false)
 {
     public bool HasOpicentrumRealText => OpicentrumRealText.Length > 0;

@@ -45,14 +45,15 @@
                                         <DragGestureRecognizer CanDrag="{Binding Source={RelativeSource AncestorType={x:Type vm:ContactsViewModel}}, Path=CanEditContacts}" DragStarting="OnContactDragStarting" />
                                         <DropGestureRecognizer AllowDrop="{Binding Source={RelativeSource AncestorType={x:Type vm:ContactsViewModel}}, Path=CanEditContacts}" Drop="OnContactDrop" />
                                     </Border.GestureRecognizers>
-                                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                                    <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
                                         <VerticalStackLayout Grid.Column="0" Spacing="2">
                                             <Label Text="{Binding DisplayName}" FontSize="11" FontAttributes="Bold" LineBreakMode="TailTruncation" />
                                             <Label Text="{Binding Subtitle}" FontSize="9" TextColor="Gray" LineBreakMode="TailTruncation" />
                                         </VerticalStackLayout>
                                         <!-- Only for a complete number (mob./tel.), never a bare extension. -->
                                         <Button Grid.Column="1" Text="📞" BackgroundColor="Transparent" Padding="6,0" IsVisible="{Binding CanCall}" Command="{Binding CallCommand}" CommandParameter="{Binding Phone}" />
-                                        <Button Grid.Column="2" Text="🗑" BackgroundColor="Transparent" TextColor="{AppThemeBinding Light={StaticResource Gray400}, Dark={StaticResource Gray300}}" Padding="6,0" IsVisible="{Binding Source={RelativeSource AncestorType={x:Type vm:ContactsViewModel}}, Path=CanEditContacts}" Command="{Binding DeleteCommand}" CommandParameter="{Binding .}" />
+                                        <Button Grid.Column="2" Text="&#x270F;" BackgroundColor="Transparent" TextColor="{AppThemeBinding Light={StaticResource Gray400}, Dark={StaticResource Gray300}}" Padding="6,0" IsVisible="{Binding Source={RelativeSource AncestorType={x:Type vm:ContactsViewModel}}, Path=CanEditContacts}" Command="{Binding Source={RelativeSource AncestorType={x:Type vm:ContactsViewModel}}, Path=EditContactCommand}" CommandParameter="{Binding .}" />
+                                        <Button Grid.Column="3" Text="🗑" BackgroundColor="Transparent" TextColor="{AppThemeBinding Light={StaticResource Gray400}, Dark={StaticResource Gray300}}" Padding="6,0" IsVisible="{Binding Source={RelativeSource AncestorType={x:Type vm:ContactsViewModel}}, Path=CanEditContacts}" Command="{Binding DeleteCommand}" CommandParameter="{Binding .}" />
                                     </Grid>
                                 </Border>
                             </DataTemplate>
@@ -88,6 +89,7 @@
                         </Label>
                         <Label Grid.Column="1" Text="{Binding ArimContactsGroup.Count}" FontSize="9.5" TextColor="Gray" VerticalOptions="Center" />
                     </Grid>
+                    <Button Text="&#x2795; Přidat kontakt" Style="{StaticResource SecondaryButton}" HorizontalOptions="Start" FontSize="10" Command="{Binding AddArimContactCommand}" IsVisible="{Binding CanEditContacts}" />
                     <Label Text="Sdílený seznam pro celou komunitu — změna se projeví u všech." FontSize="9.5" TextColor="Gray" />
                     <SearchBar Text="{Binding ArimSearchQuery}" Placeholder="Hledat jméno nebo číslo…" />
 
@@ -110,14 +112,15 @@
                         <CollectionView.ItemTemplate>
                             <DataTemplate x:DataType="vm:SharedContactItem">
                                 <Border Style="{StaticResource CardBorder}" Margin="0" Padding="10,8" BackgroundColor="{DynamicResource ThemeSurfaceAlt}">
-                                    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6">
+                                    <Grid ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="6">
                                         <VerticalStackLayout Grid.Column="0" Spacing="2">
                                             <Label Text="{Binding DisplayName}" FontSize="11" FontAttributes="Bold" LineBreakMode="TailTruncation" />
                                             <Label Text="{Binding Subtitle}" FontSize="9" TextColor="Gray" LineBreakMode="TailTruncation" />
                                         </VerticalStackLayout>
                                         <!-- Only for a complete number (mob./tel.), never a bare extension. -->
                                         <Button Grid.Column="1" Text="📞" BackgroundColor="Transparent" Padding="6,0" IsVisible="{Binding CanCall}" Command="{Binding CallCommand}" CommandParameter="{Binding Phone}" />
-                                        <Button Grid.Column="2" Text="🗑" BackgroundColor="Transparent" TextColor="{AppThemeBinding Light={StaticResource Gray400}, Dark={StaticResource Gray300}}" Padding="6,0" IsVisible="{Binding Source={RelativeSource AncestorType={x:Type vm:ContactsViewModel}}, Path=CanEditContacts}" Command="{Binding DeleteCommand}" CommandParameter="{Binding .}" />
+                                        <Button Grid.Column="2" Text="&#x270F;" BackgroundColor="Transparent" TextColor="{AppThemeBinding Light={StaticResource Gray400}, Dark={StaticResource Gray300}}" Padding="6,0" IsVisible="{Binding Source={RelativeSource AncestorType={x:Type vm:ContactsViewModel}}, Path=CanEditContacts}" Command="{Binding Source={RelativeSource AncestorType={x:Type vm:ContactsViewModel}}, Path=EditContactCommand}" CommandParameter="{Binding .}" />
+                                        <Button Grid.Column="3" Text="🗑" BackgroundColor="Transparent" TextColor="{AppThemeBinding Light={StaticResource Gray400}, Dark={StaticResource Gray300}}" Padding="6,0" IsVisible="{Binding Source={RelativeSource AncestorType={x:Type vm:ContactsViewModel}}, Path=CanEditContacts}" Command="{Binding DeleteCommand}" CommandParameter="{Binding .}" />
                                     </Grid>
                                 </Border>
                             </DataTemplate>

@@ -171,6 +171,9 @@ public interface IOpicentrumSyncService
     /// </summary>
     Task<IReadOnlyDictionary<DateOnly, string>> FetchSalyArimAfternoonAsync(DateOnly month, CancellationToken ct = default);
 
+    /// <summary>The "Roboti bonus" column for the month, from the same page read and with the same rules as <see cref="FetchSalyArimAfternoonAsync"/>.</summary>
+    Task<IReadOnlyDictionary<DateOnly, string>> FetchRoboticOperativaAsync(DateOnly month, CancellationToken ct = default);
+
     /// <summary>
     /// Writes a confirmed day from the app's own "Odpolední směny" duty calendar
     /// (<c>DutyCalendarService</c>, calendar id "afternoon") onto odpoledky.php's "Sály a ARIM 13-19 h"

@@ -3,7 +3,7 @@ using Microsoft.Data.Sqlite;
 
 namespace SecureApp.Relay;
 
-public sealed record DutySlotDto(string Date, string Kind, string? Person, string State, string? Label = null, bool Held = false, string? EndedAt = null);
+public sealed record DutySlotDto(string Date, string Kind, string? Person, string State, string? Label = null, bool Held = false, string? EndedAt = null, string? LeftOnOpicentrum = null);
 
 /// <summary>FullNames (list name → "Jméno Příjmení" of the paired member) is filled for every device on the robot calendar (2026-12-16: no longer Admin/Modifier-only, so the ordinary duty list shows it too, not just the printed report).</summary>
 public sealed record DutyCalendarDto(long Revision, bool Imported, bool CanManage, string? MyName, int PendingCount, List<DutySlotDto> Slots, List<string> People,
@@ -261,6 +261,11 @@ public sealed partial class RelayDatabase
                     reader.IsDBNull(4) ? null : reader.GetString(4), reader.GetInt32(5) != 0, reader.IsDBNull(6) ? null : reader.GetString(6)));
         }
 
+        var left = LoadLeftInApp(connection, calendar);
+        for (var i = 0; i < slots.Count; i++)
+            if (slots[i].State == "free" && left.TryGetValue(slots[i].Date, out var name))
+                slots[i] = slots[i] with { LeftOnOpicentrum = name };
+
         var people = new List<string>();
         if (canManage)
         {
@@ -308,11 +313,14 @@ public sealed partial class RelayDatabase
         }
         if (person is null)
             return DutyResult.NotPaired;
+        // A sign-up needs no approval (user's own ask, 2026-12-17), so a past day stays with Admin/Modifier — it would rewrite history.
+        if (!manager && date < DateOnly.FromDateTime(DateTime.UtcNow))
+            return DutyResult.Forbidden;
 
         // One conditional UPDATE is the whole race: whoever's statement runs first changes the row, the second finds it no longer free.
         var changed = NonQuery(connection, transaction,
             "UPDATE duty_slots SET person = @p, state = @s, claimed_by_key = @k, updated_at_utc = @now WHERE calendar = @c AND slot_date = @d AND kind = 'open' AND state = 'free'",
-            ("@p", person), ("@s", manager ? "confirmed" : "pending"), ("@k", key), ("@now", Format(DateTimeOffset.UtcNow)), ("@d", Iso(date)), ("@c", calendar));
+            ("@p", person), ("@s", "confirmed"), ("@k", key), ("@now", Format(DateTimeOffset.UtcNow)), ("@d", Iso(date)), ("@c", calendar));
         if (changed == 0)
         {
             using var exists = connection.CreateCommand();
@@ -323,8 +331,7 @@ public sealed partial class RelayDatabase
             return exists.ExecuteScalar() is null ? DutyResult.NotFound : DutyResult.Conflict;
         }
 
-        if (manager)
-            LogDuty(connection, transaction, calendar, date, string.Empty, person, actor);
+        LogDuty(connection, transaction, calendar, date, string.Empty, person, actor);
         BumpDutyRevision(connection, transaction, calendar);
         transaction.Commit();
         return DutyResult.Ok;
@@ -340,17 +347,34 @@ public sealed partial class RelayDatabase
         var slot = ReadDutySlot(connection, transaction, calendar, date);
         if (slot is null) return DutyResult.NotFound;
         if (slot.Value.State == "free") return DutyResult.Ok;
-        if (!manager && !(slot.Value.State == "pending" && slot.Value.ClaimedByKey == key))
+        // Anyone else may only take themselves off: their own request, or their own confirmed day that is still ahead and has no record on it.
+        if (!manager && !(slot.Value.State == "pending" && slot.Value.ClaimedByKey == key)
+            && !(slot.Value.State == "confirmed" && date >= DateOnly.FromDateTime(DateTime.UtcNow)
+                && slot.Value.Person == PersonForKey(connection, transaction, key) && !HasDutyRecord(connection, transaction, calendar, date)))
             return DutyResult.Forbidden;
 
         NonQuery(connection, transaction,
             "UPDATE duty_slots SET person = NULL, state = 'free', claimed_by_key = NULL, held = 0, ended_at = NULL, updated_at_utc = @now WHERE calendar = @c AND slot_date = @d",
             ("@now", Format(DateTimeOffset.UtcNow)), ("@d", Iso(date)), ("@c", calendar));
         if (slot.Value.State == "confirmed")
+        {
             LogDuty(connection, transaction, calendar, date, slot.Value.Person ?? string.Empty, string.Empty, actor);
+            MarkLeftInApp(connection, transaction, calendar, date, slot.Value.Person ?? string.Empty);
+        }
         BumpDutyRevision(connection, transaction, calendar);
         transaction.Commit();
         return DutyResult.Ok;
+    }
+
+    /// <summary>The day already carries an end time or a "really held" mark.</summary>
+    private static bool HasDutyRecord(SqliteConnection connection, SqliteTransaction transaction, string calendar, DateOnly date)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT 1 FROM duty_slots WHERE calendar = @c AND slot_date = @d AND (held <> 0 OR ended_at IS NOT NULL)";
+        command.Parameters.AddWithValue("@d", Iso(date));
+        command.Parameters.AddWithValue("@c", calendar);
+        return command.ExecuteScalar() is not null;
     }
 
     public DutyResult ConfirmDuty(Guid managerDeviceId, DateOnly date, string calendar = DutyRobot)
@@ -389,7 +413,10 @@ public sealed partial class RelayDatabase
                 "UPDATE duty_slots SET person = NULL, state = 'free', claimed_by_key = NULL, held = 0, ended_at = NULL, updated_at_utc = @now WHERE calendar = @c AND slot_date = @d",
                 ("@now", Format(DateTimeOffset.UtcNow)), ("@d", Iso(date)), ("@c", calendar));
             if (before.Length > 0)
+            {
                 LogDuty(connection, transaction, calendar, date, before, string.Empty, actor);
+                MarkLeftInApp(connection, transaction, calendar, date, before);
+            }
         }
         else
         {

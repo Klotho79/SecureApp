@@ -51,8 +51,11 @@ public partial class DutyCalendarPage : ContentPage, IQueryAttributable
 
     private async void OnReleaseClicked(object? sender, EventArgs e)
     {
-        if (ItemOf(sender) is { } item)
-            await ShowAsync(await _viewModel.ReleaseAsync(item));
+        if (ItemOf(sender) is not { } item) return;
+        if (item.LeaveWarning.Length > 0
+            && !await DisplayAlertAsync("Odepsat se", $"Odepsat se ze dne {item.Date:d. M.}? {item.LeaveWarning}", "Odepsat", "Zpět"))
+            return;
+        await ShowAsync(await _viewModel.ReleaseAsync(item));
     }
 
     private async void OnConfirmClicked(object? sender, EventArgs e)

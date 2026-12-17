@@ -34,7 +34,7 @@ public sealed partial class ContactsViewModel : ObservableObject
     /// Reusing <see cref="SharedContact.Note"/> as the split key (rather than a schema/relay change)
     /// costs nothing extra: the 71 rows already carry it from that import.
     /// </summary>
-    private const string ArimNoteTag = "ARIM";
+    internal const string ArimNoteTag = "ARIM";
 
     /// <summary>Proper Czech alphabetical order (2026-09-30, user's own ask) — plain OrdinalIgnoreCase (what <see cref="ApplyFilter"/>'s static phone directory already uses) sorts "Ch" after "H", not between "H" and "I" the way Czech readers expect. Requires full ICU globalization (no InvariantGlobalization in the csproj) to actually apply cs-CZ collation rules, not just diacritic-insensitive ordinal.</summary>
     private static readonly StringComparer CzechNameComparer = StringComparer.Create(CultureInfo.GetCultureInfo("cs-CZ"), ignoreCase: true);
@@ -104,7 +104,8 @@ public sealed partial class ContactsViewModel : ObservableObject
     public IReadOnlyList<QuickContactEntry> QuickContacts { get; } = ContactDirectoryData.QuickContacts;
 
     /// <summary>Raised so the Page (which alone can push a MAUI navigation) opens the add-contact form — same MAUI-free-ViewModel split this codebase already established elsewhere.</summary>
-    public event Action? RequestAddContact;
+    /// <summary>Carries the query string for the add/edit form (empty = new company contact).</summary>
+    public event Action<string>? RequestContactForm;
 
     public ContactsViewModel(ISharedContactService sharedContactService, ICurrentUserService currentUserService, RolePreviewService rolePreviewService)
     {
@@ -227,7 +228,21 @@ public sealed partial class ContactsViewModel : ObservableObject
     private void AddContact()
     {
         if (!CanEditContacts) return;
-        RequestAddContact?.Invoke();
+        RequestContactForm?.Invoke(string.Empty);
+    }
+
+    [RelayCommand]
+    private void AddArimContact()
+    {
+        if (!CanEditContacts) return;
+        RequestContactForm?.Invoke("?arim=1");
+    }
+
+    [RelayCommand]
+    private void EditContact(SharedContactItem? item)
+    {
+        if (item is null || !CanEditContacts) return;
+        RequestContactForm?.Invoke($"?id={item.Id}");
     }
 
     [RelayCommand]

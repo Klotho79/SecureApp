@@ -105,7 +105,10 @@ public sealed partial class NotificationsViewModel : ObservableObject
     partial void OnUseAdminCockpitLayoutChanged(bool value) => OnPropertyChanged(nameof(UseClassicDashboardLayout));
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasTodaySummary))]
     public partial string TodaySummaryText { get; set; } = "Dnes bez přiřazení na rozpisu";
+
+    public bool HasTodaySummary => TodaySummaryText.Length > 0;
 
     /// <summary>Raised so the Page (which alone can push a MAUI navigation) opens the tapped chat/group or jumps to a full browsing tab — same MAUI-free-ViewModel split this codebase already established elsewhere.</summary>
     public event Action<string>? RequestNavigate;

@@ -95,13 +95,21 @@ public sealed partial class NotificationsViewModel
                 .Select(a => !string.IsNullOrWhiteSpace(a.WorkplaceName) ? a.WorkplaceName! : a.Type.ToString())
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
-            TodaySummaryText = todayNames.Count > 0 ? string.Join(" · ", todayNames) : "Dnes bez přiřazení na rozpisu";
             // 2026-10-14: a device's today's rozpis can carry more than one workplace (see
             // RoomStatusViewModel's own remarks) — every qualifying one counts, not just whichever
-            // assignment happened to come back first.
+            // assignment happened to come back first. The same sál twice in a day is one row.
             var myQualifyingAssignments = assignments
                 .Where(a => a.WorkplaceName is { } name && RoomWorkplaceKeywords.IsQualifying(name))
+                .DistinctBy(a => a.WorkplaceName!, StringComparer.OrdinalIgnoreCase)
                 .ToList();
+
+            // A sál is named once: under the card title when there is one, on the rows when there are more.
+            var severalRooms = myQualifyingAssignments.Count > 1;
+            TodaySummaryText = todayNames.Count == 0
+                ? "Dnes bez přiřazení na rozpisu"
+                : string.Join(" · ", todayNames
+                    .Where(n => !severalRooms || !RoomWorkplaceKeywords.IsQualifying(n))
+                    .Select(RoomLabel));
 
             // The two relay reads are independent — start the status list alongside the options
             // (only when there is a sál to show it for) instead of paying two round trips in a row.
@@ -125,7 +133,7 @@ public sealed partial class NotificationsViewModel
                 {
                     var id = RoomWorkplaceKeywords.DeterministicId(a.WorkplaceName!);
                     statusByWorkplace.TryGetValue(id, out var status);
-                    return new MyRoomStatusItem(id, a.WorkplaceName!, statusOptions, status?.StatusText, status?.UpdatedByDisplayName, status?.UpdatedAtUtc, status?.NoteText);
+                    return new MyRoomStatusItem(id, a.WorkplaceName!, statusOptions, status?.StatusText, status?.UpdatedByDisplayName, status?.UpdatedAtUtc, status?.NoteText, showName: severalRooms);
                 }));
         }
         catch
@@ -136,6 +144,13 @@ public sealed partial class NotificationsViewModel
             MyRoomStatusRows = [];
         }
     }
+
+    private static string RoomLabel(string name) =>
+        RoomWorkplaceKeywords.IsQualifying(name)
+        && !name.Contains("sál", StringComparison.OrdinalIgnoreCase)
+        && !name.Contains("ostatní", StringComparison.OrdinalIgnoreCase)
+            ? $"Sál {name}"
+            : name;
 
     /// <summary>Tapping a tile in the grid saves immediately — preserves whatever note is already set (NoteText omitted, relay-side COALESCE keeps it), only the status itself changes here.</summary>
     [RelayCommand]
@@ -161,6 +176,8 @@ public sealed partial class MyRoomStatusItem : ObservableObject
     public Guid WorkplaceId { get; }
     public string WorkplaceName { get; }
     public bool HasAssignment { get; }
+    public bool ShowName { get; }
+    public string BadgeText => string.IsNullOrWhiteSpace(CurrentStatus) ? "Nezařazen" : CurrentStatus;
     public ObservableCollection<RoomStatusOptionTile> Options { get; }
     public string? UpdatedInfoText { get; }
 
@@ -178,10 +195,12 @@ public sealed partial class MyRoomStatusItem : ObservableObject
     {
         OnPropertyChanged(nameof(CurrentCategory));
         OnPropertyChanged(nameof(HasCurrentStatus));
+        OnPropertyChanged(nameof(BadgeText));
     }
 
-    public MyRoomStatusItem(Guid workplaceId, string workplaceName, IReadOnlyList<string> statusOptions, string? currentStatus, string? updatedByDisplayName, DateTimeOffset? updatedAtUtc, string? noteText = null, bool hasAssignment = true)
+    public MyRoomStatusItem(Guid workplaceId, string workplaceName, IReadOnlyList<string> statusOptions, string? currentStatus, string? updatedByDisplayName, DateTimeOffset? updatedAtUtc, string? noteText = null, bool hasAssignment = true, bool showName = false)
     {
+        ShowName = showName;
         NoteText = noteText;
         WorkplaceId = workplaceId;
         WorkplaceName = workplaceName;
@@ -197,7 +216,7 @@ public sealed partial class MyRoomStatusItem : ObservableObject
     /// (so "Vše ›" stays reachable even with nothing of your own to show), with the tile grid visible
     /// but disabled via <see cref="HasAssignment"/> rather than hidden outright.</summary>
     public static MyRoomStatusItem CreateUnassigned(IReadOnlyList<string> statusOptions) =>
-        new(Guid.Empty, "Stav mého sálu", statusOptions, "Nezařazen na sále", null, null, hasAssignment: false);
+        new(Guid.Empty, "Stav pracoviště", statusOptions, "Nezařazen na sále", null, null, hasAssignment: false);
 
     /// <summary>Called right after a tile is tapped, before the relay round-trip finishes — same optimistic-then-persist shape <see cref="NotificationsViewModel"/>'s other commands use.</summary>
     public void MarkSelected(string? status)

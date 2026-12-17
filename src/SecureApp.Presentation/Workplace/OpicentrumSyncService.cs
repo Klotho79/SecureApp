@@ -970,7 +970,7 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
         await LoginGate.WaitAsync(ct);
         try
         {
-            if (await LoginAsync(http, Encoding.UTF8.GetString(usernameBytes), Encoding.UTF8.GetString(passwordBytes), ct) is null)
+            if (await LoginAsync(http, Encoding.UTF8.GetString(usernameBytes), Encoding.UTF8.GetString(passwordBytes), ct) is not { } accountName)
                 return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.LoginFailed, "Přihlášení do Opicentra se nezdařilo.");
 
             var html = await http.GetStringAsync("odpoledky.php?akce=ukazodpoledky", ct);
@@ -979,18 +979,26 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
                 return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.DateNotFound, $"{date:dd.MM.yyyy} nebyl na odpoledky.php nalezen (jiný měsíc?).");
 
             var candidate = cell.Value.Candidates.FirstOrDefault(c => OpicentrumParsing.NamesMatch(c.Name, personName));
-            if (candidate.Name is null)
+            // Two requests exist: assign a person picked from the page's list, or "obsadit" = the logged-in account takes the day. The second
+            // can only ever write the account's owner, so it is the request for one's own sign-up when the page offers no list. Whether
+            // either is allowed is Opicentrum's decision; the re-read below says whether it happened.
+            var own = OpicentrumParsing.NamesMatch(accountName, personName);
+            if (candidate.Name is null && !own)
                 return cell.Value.Candidates.Count == 0
                     ? new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.NoEditAccess, "Tento Opicentrum účet nemá na odpoledky.php práva přiřazovat konkrétní osobu.")
                     : new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.PersonNotFound, $"„{personName}“ nebyl mezi kandidáty na odpoledky.php nalezen.");
 
-            using var response = await http.GetAsync($"odpoledky.php?akce=priraditodpoledku&idsluzby={cell.Value.IdSluzby}&idslouzici={candidate.IdSlouzici}", ct);
+            using var response = await http.GetAsync(candidate.Name is not null
+                ? $"odpoledky.php?akce=priraditodpoledku&idsluzby={cell.Value.IdSluzby}&idslouzici={candidate.IdSlouzici}"
+                : $"odpoledky.php?akce=obsaditodpoledku&idsluzby={cell.Value.IdSluzby}", ct);
             response.EnsureSuccessStatusCode();
 
             // Confirm by re-fetching, same discipline as MoveRosterPersonAsync/PushNoteAsync — a 200 proves nothing on its own.
             var confirmHtml = await http.GetStringAsync("odpoledky.php?akce=ukazodpoledky", ct);
-            var confirmCell = FindOdpoledkyCell(confirmHtml, date, columnIndex);
-            return confirmCell is { State: var state } && OpicentrumParsing.NamesMatch(state, personName)
+            // Read the cell's text, not its links: once taken, an ordinary account may get no link in it any more.
+            var confirmCells = OdpoledkyRowCells(confirmHtml, date);
+            return confirmCells is not null && confirmCells.Count > columnIndex
+                && OpicentrumParsing.NamesMatch(WebUtility.HtmlDecode(StripTags(confirmCells[columnIndex])).Trim(), personName)
                 ? new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.Success, null)
                 : new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.NotConfirmed, "Požadavek byl odeslán, ale změna se na webu neprojevila — zkontrolujte to prosím ručně.");
         }
@@ -1012,13 +1020,21 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
     /// </summary>
     private static readonly TimeSpan SalyArimCacheLifetime = TimeSpan.FromSeconds(60);
     private static readonly object SalyArimCacheLock = new();
-    private static (DateOnly Month, DateTimeOffset FetchedAtUtc, Task<IReadOnlyDictionary<DateOnly, string>> Read)? _salyArimCache;
+    private static (DateOnly Month, DateTimeOffset FetchedAtUtc, Task<OdpoledkyColumns> Read)? _salyArimCache;
+
+    private sealed record OdpoledkyColumns(IReadOnlyDictionary<DateOnly, string> SalyArim, IReadOnlyDictionary<DateOnly, string> Robot);
 
     /// <inheritdoc cref="IOpicentrumSyncService.FetchSalyArimAfternoonAsync"/>
-    public Task<IReadOnlyDictionary<DateOnly, string>> FetchSalyArimAfternoonAsync(DateOnly month, CancellationToken ct = default)
+    public async Task<IReadOnlyDictionary<DateOnly, string>> FetchSalyArimAfternoonAsync(DateOnly month, CancellationToken ct = default)
+        => (await ReadOdpoledkyAsync(month, ct)).SalyArim;
+
+    public async Task<IReadOnlyDictionary<DateOnly, string>> FetchRoboticOperativaAsync(DateOnly month, CancellationToken ct = default)
+        => (await ReadOdpoledkyAsync(month, ct)).Robot;
+
+    private Task<OdpoledkyColumns> ReadOdpoledkyAsync(DateOnly month, CancellationToken ct)
     {
         var key = new DateOnly(month.Year, month.Month, 1);
-        Task<IReadOnlyDictionary<DateOnly, string>> read;
+        Task<OdpoledkyColumns> read;
         lock (SalyArimCacheLock)
         {
             if (_salyArimCache is { } cached && cached.Month == key && DateTimeOffset.UtcNow - cached.FetchedAtUtc < SalyArimCacheLifetime
@@ -1026,17 +1042,27 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
                 return cached.Read;
 
             // The shared read must not die with the first caller's token — it runs on its own and each caller just stops waiting for it.
-            read = FetchSalyArimAfternoonCoreAsync(month, CancellationToken.None);
+            read = FetchOdpoledkyCoreAsync(month, CancellationToken.None);
             _salyArimCache = (key, DateTimeOffset.UtcNow, read);
         }
         return read.WaitAsync(ct);
     }
 
-    private Task<IReadOnlyDictionary<DateOnly, string>> FetchSalyArimAfternoonCoreAsync(DateOnly month, CancellationToken ct) =>
+    private Task<OdpoledkyColumns> FetchOdpoledkyCoreAsync(DateOnly month, CancellationToken ct) =>
         WithSessionAsync(async http =>
         {
             var html = await http.GetStringAsync("odpoledky.php?akce=ukazodpoledky", ct);
             var result = new Dictionary<DateOnly, string>();
+            var robot = new Dictionary<DateOnly, string>();
+            // Which commands the page offers this account (names only, no ids or people) — how a removal command would be found.
+            Infrastructure.AppLog.Event("opicentrum.odpoledky-actions", ("actions", string.Join(",", Regex.Matches(html, "akce=([a-z_]+)", RegexOptions.None, TimeSpan.FromSeconds(5))
+                .Select(m => m.Groups[1].Value).Distinct().Order(StringComparer.Ordinal))));
+            // "VOLNÁ"/"BLOKOVANÁ" mean nobody, not a person called that.
+            static string CellPerson(string cellHtml)
+            {
+                var text = WebUtility.HtmlDecode(StripTags(cellHtml)).Trim();
+                return OpicentrumParsing.IsVacantAfternoonCell(text) ? string.Empty : text;
+            }
 
             var dateMatches = Regex.Matches(html, @"<b>(\d{2}\.\d{2}\.\d{4})</b>", RegexOptions.None, TimeSpan.FromSeconds(5));
             for (var i = 0; i < dateMatches.Count; i++)
@@ -1051,12 +1077,11 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
                 var cells = Regex.Matches(rowHtml, "<td[^>]*>(.*?)</td>", RegexOptions.Singleline, TimeSpan.FromSeconds(5))
                     .Select(m => m.Groups[1].Value).ToList();
                 if (cells.Count < 1) continue;
-                var salyArim = cells[0]; // Sály a ARIM, Laloky a cévy, Roboti bonus — same fixed column order as FindOdpoledkyCell.
-
-                var cellText = WebUtility.HtmlDecode(StripTags(salyArim)).Trim();
-                result[date] = OpicentrumParsing.IsVacantAfternoonCell(cellText) ? string.Empty : cellText; // "VOLNÁ"/"BLOKOVANÁ" mean nobody, not a person called that
+                // Sály a ARIM, Laloky a cévy, Roboti bonus — same fixed column order as FindOdpoledkyCell.
+                result[date] = CellPerson(cells[0]);
+                if (cells.Count > 2) robot[date] = CellPerson(cells[2]);
             }
-            return (IReadOnlyDictionary<DateOnly, string>)result;
+            return new OdpoledkyColumns(result, robot);
         }, ct);
 
     private readonly record struct OdpoledkyCandidate(string Name, int IdSlouzici);
@@ -1064,7 +1089,8 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
     private readonly record struct OdpoledkyCell(int IdSluzby, string State, IReadOnlyList<OdpoledkyCandidate> Candidates);
 
     /// <summary>Row/cell lookup shared by <see cref="AssignOdpoledkyAsync"/>, for any of the three fixed odpoledky.php columns (0 = Sály a ARIM, 1 = Laloky a cévy, 2 = Roboti bonus).</summary>
-    private static OdpoledkyCell? FindOdpoledkyCell(string html, DateOnly date, int columnIndex)
+    /// <summary>The day's duty cells in the fixed column order, or null when the page has no row for the date.</summary>
+    private static List<string>? OdpoledkyRowCells(string html, DateOnly date)
     {
         var label = date.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
         var dateIdx = html.IndexOf($"<b>{label}</b>", StringComparison.Ordinal);
@@ -1076,6 +1102,12 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
 
         var cells = Regex.Matches(rowHtml, "<td[^>]*>(.*?)</td>", RegexOptions.Singleline, TimeSpan.FromSeconds(5))
             .Select(m => m.Groups[1].Value).ToList();
+        return cells;
+    }
+
+    private static OdpoledkyCell? FindOdpoledkyCell(string html, DateOnly date, int columnIndex)
+    {
+        if (OdpoledkyRowCells(html, date) is not { } cells) return null;
         if (cells.Count <= columnIndex) return null;
         var cell = cells[columnIndex]; // Sály a ARIM, Laloky a cévy, Roboti bonus — in that fixed column order.
 

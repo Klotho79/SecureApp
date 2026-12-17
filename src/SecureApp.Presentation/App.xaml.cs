@@ -533,6 +533,9 @@ public partial class App : Application
 								await SyncAdminAlertsAsync(services);
 							if (SweepStepDue(nameof(SyncAccessRequestsAsync), TimeSpan.FromMinutes(5), justReconnected))
 								await SyncAccessRequestsAsync(services);
+							// A change made only on Opicentrum has no push: a manager's device looks for it, so the app does not offer a day already taken there.
+							if (SweepStepDue(nameof(Duty.DutyCalendarService), TimeSpan.FromMinutes(10), justReconnected))
+								services.GetService<Duty.DutyCalendarService>()?.RequestOpicentrumSync();
 						// Both feed only the Android widget (PiccRosterStore / ContactPhoneCache are read nowhere else), and
 						// change rarely — so not on Windows at all, and on Android not on every ~3-minute sweep.
 #if ANDROID
@@ -2360,6 +2363,8 @@ public partial class App : Application
 		window.Resumed += (_, _) =>
 		{
 			Infrastructure.AnnouncementPresenter.IsForeground = true;
+			// A change made only on Opicentrum has no push of its own — a manager's device picks it up on return (at most every 10 min).
+			IPlatformApplication.Current?.Services.GetService<Duty.DutyCalendarService>()?.RequestOpicentrumSync(TimeSpan.FromMinutes(10));
 			// 2026-11-28: an admin announcement that arrived meanwhile opens as soon as the app is back in front.
 			if (IPlatformApplication.Current?.Services is { } announcementServices)
 				_ = Infrastructure.AnnouncementPresenter.CheckAsync(announcementServices);

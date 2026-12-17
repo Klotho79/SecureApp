@@ -1,5 +1,19 @@
 [
   {
+    "version": "0.1.75",
+    "code": 181,
+    "date": "17. 12. 2026",
+    "items": [
+      "Zápis na volný den už nevyžaduje schválení. Běžný uživatel si vezme volný den nebo odepíše sám sebe; cizí zápisy mění jen Admin a Modifier.",
+      "Robotická operativa a Odpolední směny se s Opicentrem srovnávají oběma směry, základem je Opicentrum. Váš zápis se posílá rovnou z vašeho telefonu pod vaším přihlášením; co projde, určují práva na Opicentru.",
+      "Opicentrum zatím neumí odepsat: po odepsání tam jméno zůstane, dokud si den nevezme někdo jiný.",
+      "Kontakty: Admin a Modifier mohou soukromé kontakty přidávat i upravovat, včetně e-mailu.",
+      "Nástěnka: „Stav pracoviště“ s názvem sálu pod nadpisem, bez zdvojených údajů; bez stavu se ukazuje „Nezařazen“.",
+      "Widget: u jmen už není zkratka služby, takže se najde telefon.",
+      "Robotická operativa: doplnění křestních jmen i tam, kde bylo na Opicentru jméno vícekrát."
+    ]
+  },
+  {
     "version": "0.1.74",
     "code": 180,
     "date": "16. 12. 2026",

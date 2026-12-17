@@ -11,7 +11,7 @@ using SecureApp.Presentation.Workplace;
 namespace SecureApp.Presentation.Duty;
 
 /// <summary>Held / EndedAt ("HH:mm") only ever occur on the robot calendar; an older relay simply never sends them.</summary>
-public sealed record DutySlot(string Date, string Kind, string? Person, string State, string? Label = null, bool Held = false, string? EndedAt = null)
+public sealed record DutySlot(string Date, string Kind, string? Person, string State, string? Label = null, bool Held = false, string? EndedAt = null, string? LeftOnOpicentrum = null)
 {
     public DateOnly DateValue => DateOnly.ParseExact(Date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
 }
@@ -101,17 +101,17 @@ public sealed class DutyCalendarService(ISecureVaultKeyStore vault, ITransportSe
     }
 
     public Task<DutyActionResult> ClaimAsync(DateOnly date, string calendarId = Robot, CancellationToken ct = default)
-        => PostDateAsync("duty/claim", new { Date = Iso(date), Calendar = calendarId }, ct);
+        => WriteDayAsync("duty/claim", new { Date = Iso(date), Calendar = calendarId }, date, calendarId, OwnChange.Put, ct);
 
     public Task<DutyActionResult> ReleaseAsync(DateOnly date, string calendarId = Robot, CancellationToken ct = default)
-        => PostDateAsync("duty/release", new { Date = Iso(date), Calendar = calendarId }, ct);
+        => WriteDayAsync("duty/release", new { Date = Iso(date), Calendar = calendarId }, date, calendarId, OwnChange.Free, ct);
 
     public Task<DutyActionResult> ConfirmAsync(DateOnly date, string calendarId = Robot, CancellationToken ct = default)
-        => PostDateAsync("duty/confirm", new { Date = Iso(date), Calendar = calendarId }, ct);
+        => WriteDayAsync("duty/confirm", new { Date = Iso(date), Calendar = calendarId }, date, calendarId, OwnChange.Put, ct);
 
     /// <summary>Admin/Modifier: put a listed name on the day, or clear it (null person).</summary>
     public Task<DutyActionResult> SetAsync(DateOnly date, string? person, string calendarId = Robot, CancellationToken ct = default)
-        => PostDateAsync("duty/set", new { Date = Iso(date), Person = person, Calendar = calendarId }, ct);
+        => WriteDayAsync("duty/set", new { Date = Iso(date), Person = person, Calendar = calendarId }, date, calendarId, person is null ? OwnChange.Free : OwnChange.Put, ct);
 
     /// <summary>Robotická operativa: the person on duty (today) or Admin/Modifier (any day) records when it ended, "HH:mm"; null/empty clears it.</summary>
     public Task<DutyActionResult> SetEndAsync(DateOnly date, string? time, CancellationToken ct = default)
@@ -195,46 +195,64 @@ public sealed class DutyCalendarService(ISecureVaultKeyStore vault, ITransportSe
         if (Preferences.Default.Get(CanManagePreference, true))
         {
             _ = RefreshWorkbookAsync();
-            // OnRelayChanged carries no calendar id (the push is a generic "something changed" — see
-            // RelayDatabase.Duty's own remarks), so this always re-checks the robot calendar specifically;
-            // it is a cheap no-op when nothing there actually changed (see the diff inside).
-            _ = MirrorRoboticOperativaToOpicentrumAsync();
-            _ = SyncAfternoonWithOpicentrumAsync();
+            _ = SyncWithOpicentrumAsync();
         }
     }
 
+    /// <summary>What a write from this device asks of Opicentrum: put the person on the day, or nothing (no removal command is known).</summary>
+    private enum OwnChange { Put, Free }
+
     /// <summary>
-    /// Mirrors every newly-confirmed robot-calendar day onto odpoledky.php's "Roboti bonus" column
-    /// (2026-12-10, user's own ask — see <see cref="IOpicentrumSyncService.AssignRoboticOperativaAsync"/>'s
-    /// own remarks for the write mechanism and its add-only scope). Diffs the freshly-fetched calendar
-    /// against this device's previous cached copy so only genuinely new/changed confirmations are pushed,
-    /// not the whole month every single time. Best-effort and silent by design — the user explicitly
-    /// accepted "it'll either get written or not" (no edit rights, no login, a parsing miss, or simply no
-    /// Opicentrum credentials on this device are all equally unsurfaced, logged only).
+    /// A day written from this device goes to Opicentrum straight from here, under this user's own Opicentrum login, whatever their role in
+    /// the app. The app only sends the request; what the account may change is Opicentrum's policy, not checked here (user's own ask). The
+    /// relay pushes "duty-changed" to every device but the writer, so the writer's own reconcile and workbook copy are refreshed here too.
     /// </summary>
-    private async Task MirrorRoboticOperativaToOpicentrumAsync()
+    private async Task<DutyActionResult> WriteDayAsync(string path, object body, DateOnly date, string calendarId, OwnChange change, CancellationToken ct)
+    {
+        var result = await PostDateAsync(path, body, ct);
+        // Started before the result is returned, so it takes the sync gate ahead of the page's own reload.
+        if (result == DutyActionResult.Ok) _ = CarryOwnChangeAsync(date, calendarId, change);
+        return result;
+    }
+
+    private async Task CarryOwnChangeAsync(DateOnly date, string calendarId, OwnChange change)
     {
         try
         {
-            var before = LoadCachedCalendar(Robot);
-            var beforeConfirmed = (before?.Slots ?? []).Where(s => s.State == "confirmed" && s.Person is not null)
-                .ToDictionary(s => s.Date, s => s.Person);
-
-            var after = await GetCalendarAsync(Robot);
-            if (after is null) return;
-
-            foreach (var slot in after.Slots.Where(s => s.State == "confirmed" && s.Person is not null))
+            if (change != OwnChange.Free)
             {
-                if (beforeConfirmed.TryGetValue(slot.Date, out var oldPerson) && oldPerson == slot.Person) continue;
-                var result = await opicentrumSyncService.AssignRoboticOperativaAsync(slot.DateValue, slot.Person!);
-                if (result.Status != Domain.ValueObjects.OpicentrumAfternoonAssignStatus.Success)
-                    AppLog.Warning(nameof(DutyCalendarService), $"Opicentrum odpoledky mirror for {slot.Date}/{slot.Person}: {result.Status} {result.ErrorMessage}");
+                await _opicentrumGate.WaitAsync();
+                try { await WriteDayToOpicentrumAsync(date, calendarId); }
+                finally { _opicentrumGate.Release(); }
             }
+
+            await SyncWithOpicentrumAsync();
+            if (Preferences.Default.Get(CanManagePreference, true)) await RefreshWorkbookAsync();
         }
         catch (Exception ex)
         {
-            AppLog.Warning(nameof(DutyCalendarService), "mirroring Robotická operativa to Opicentrum failed", ex);
+            AppLog.Warning(nameof(DutyCalendarService), "carrying a duty change to Opicentrum failed", ex);
         }
+    }
+
+    private async Task WriteDayToOpicentrumAsync(DateOnly date, string calendarId)
+    {
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        // The page the request is built from lists the current month only.
+        if (date.Year != today.Year || date.Month != today.Month) return;
+
+        var calendar = await GetCalendarAsync(calendarId);
+        if (calendar?.Slots.FirstOrDefault(s => s.DateValue == date) is not { State: "confirmed", Person: { } person }) return;
+        if (calendar.FullNames is { } fullNames && fullNames.TryGetValue(person, out var fullName)) person = fullName;
+
+        var column = calendarId == Afternoon ? await ReadSalyArimColumnAsync(date) : await ReadRoboticColumnAsync(date);
+        if (column is null || !column.TryGetValue(date, out var shown) || OpicentrumParsing.NamesMatch(shown, person)) return;
+
+        var result = calendarId == Afternoon
+            ? await opicentrumSyncService.AssignSalyArimAfternoonAsync(date, person)
+            : await opicentrumSyncService.AssignRoboticOperativaAsync(date, person);
+        if (result.Status != Domain.ValueObjects.OpicentrumAfternoonAssignStatus.Success)
+            AppLog.Warning(nameof(DutyCalendarService), $"writing {calendarId} {Iso(date)}/{person} to Opicentrum: {result.Status} {result.ErrorMessage}");
     }
 
     private const string OpicentrumNamesPostedPreference = "duty.opicentrumNamesPostedAt";
@@ -242,8 +260,8 @@ public sealed class DutyCalendarService(ISecureVaultKeyStore vault, ITransportSe
     /// <summary>The staff names change rarely and cost several Opicentrum requests, so a device posts them to the relay at most this often.</summary>
     private static readonly TimeSpan OpicentrumNamesRefresh = TimeSpan.FromHours(12);
 
-    private readonly SemaphoreSlim _afternoonSyncGate = new(1, 1);
-    private volatile bool _afternoonSyncAgain;
+    private readonly SemaphoreSlim _opicentrumGate = new(1, 1);
+    private volatile bool _opicentrumSyncAgain;
     private DateTime _lastOpenSyncUtc = DateTime.MinValue;
 
     /// <summary>
@@ -251,90 +269,54 @@ public sealed class DutyCalendarService(ISecureVaultKeyStore vault, ITransportSe
     /// (2026-12-16, user: days still showed a test name instead of what Opicentrum has — without a push nothing ever ran the sync).
     /// Throttled, so reopening the page or flipping months does not repeat the whole round trip.
     /// </summary>
-    public void RequestOpicentrumSync()
+    public void RequestOpicentrumSync(TimeSpan? minInterval = null)
     {
         var now = DateTime.UtcNow;
-        if (now - _lastOpenSyncUtc < TimeSpan.FromSeconds(45)) return;
+        if (now - _lastOpenSyncUtc < (minInterval ?? TimeSpan.FromSeconds(45))) return;
         _lastOpenSyncUtc = now;
-        _ = SyncAfternoonWithOpicentrumAsync();
+        _ = SyncWithOpicentrumAsync();
     }
 
     /// <summary>
-    /// Keeps the app's "Odpolední směny" calendar equal to odpoledky.php's "Sály a ARIM" column. Opicentrum is the source of truth
-    /// (2026-12-16, user's own ask — "v odpoledních směnách vyhoď, napiš co je na opicentru a nech jen to co je v opicentru nastavené"):
+    /// Keeps both duty calendars equal to odpoledky.php ("Sály a ARIM" for Odpolední směny, "Roboti bonus" for Robotická operativa), in both
+    /// directions. Opicentrum is the base (2026-12-16/17, user's own ask). The month's two columns (and, at most every 12 h, every staff name
+    /// Opicentrum shows) are posted to the relay's <c>duty/opicentrum</c>; the relay applies what changed on Opicentrum and hands back the days
+    /// changed in the app, which are written there from here (add-only, best-effort — there is no clear path into Opicentrum).
     ///
-    /// 1) App → Opicentrum, first, so a shift a manager just approved is not mistaken for something Opicentrum "forgot": a confirmed day
-    ///    that changed since this device's last look, is today or later and is not already on Opicentrum is written there via
-    ///    <see cref="IOpicentrumSyncService.AssignSalyArimAfternoonAsync"/> (add-only, best-effort — see <see cref="MirrorRoboticOperativaToOpicentrumAsync"/>).
-    /// 2) The month's real column (and, at most every 12 h, every staff name Opicentrum shows) is posted to the relay's <c>duty/opicentrum</c>.
-    ///    The relay stores the names, completes the surname-only list entries, and sets/frees the days to match — a person missing from the
-    ///    list is added and paired. Nothing here writes day by day, so several manager devices posting the same page change nothing twice.
-    ///
-    /// Runs only on Admin/Modifier devices (the relay endpoint is manager-only; reading Opicentrum needs this device's own login). A day freed in
-    /// the app is therefore re-filled from Opicentrum until it is cleared there too — there is still no clear path into Opicentrum.
+    /// Runs only on Admin/Modifier devices (the relay endpoint is manager-only; reading and writing Opicentrum needs this device's own login).
     /// </summary>
-    private async Task SyncAfternoonWithOpicentrumAsync()
+    private async Task SyncWithOpicentrumAsync()
     {
         // OnRelayChanged fires for every duty push, including the one this very sync causes; one run at a time, one trailing re-run at most.
-        if (!await _afternoonSyncGate.WaitAsync(0))
+        if (!await _opicentrumGate.WaitAsync(0))
         {
-            _afternoonSyncAgain = true;
+            _opicentrumSyncAgain = true;
             return;
         }
         try
         {
             do
             {
-                _afternoonSyncAgain = false;
-                await SyncAfternoonOnceAsync();
+                _opicentrumSyncAgain = false;
+                await SyncOpicentrumOnceAsync();
             }
-            while (_afternoonSyncAgain);
+            while (_opicentrumSyncAgain);
         }
         finally
         {
-            _afternoonSyncGate.Release();
+            _opicentrumGate.Release();
         }
     }
 
-    private async Task SyncAfternoonOnceAsync()
+    private async Task SyncOpicentrumOnceAsync()
     {
         try
         {
-            var before = LoadCachedCalendar(Afternoon);
-            var afternoon = await GetCalendarAsync(Afternoon);
-            if (afternoon is null) return;
+            if (await GetCalendarAsync(Afternoon) is not { CanManage: true }) return;
 
             var today = DateOnly.FromDateTime(DateTime.Today);
             var month = new DateOnly(today.Year, today.Month, 1);
-            IReadOnlyDictionary<DateOnly, string>? real = null;
-            try { real = await opicentrumSyncService.FetchSalyArimAfternoonAsync(month); }
-            catch (Exception ex)
-            {
-                AppLog.Warning(nameof(DutyCalendarService), "fetching Opicentrum Sály a ARIM for the afternoon sync failed", ex);
-            }
-
-            // A device with no earlier copy has nothing to compare against — it only reconciles, it never pushes the whole calendar.
-            if (before is not null)
-            {
-                var beforeConfirmed = before.Slots.Where(s => s.State == "confirmed" && s.Person is not null).ToDictionary(s => s.Date, s => s.Person);
-                var pushed = false;
-                foreach (var slot in afternoon.Slots.Where(s => s.State == "confirmed" && s.Person is not null && s.DateValue >= today))
-                {
-                    if (beforeConfirmed.TryGetValue(slot.Date, out var oldPerson) && oldPerson == slot.Person) continue;
-                    if (real is not null && real.TryGetValue(slot.DateValue, out var onOpicentrum) && OpicentrumParsing.NamesMatch(onOpicentrum, slot.Person!)) continue;
-
-                    var result = await opicentrumSyncService.AssignSalyArimAfternoonAsync(slot.DateValue, slot.Person!);
-                    if (result.Status == Domain.ValueObjects.OpicentrumAfternoonAssignStatus.Success) pushed = true;
-                    else AppLog.Warning(nameof(DutyCalendarService), $"Opicentrum odpoledky Sály a ARIM mirror for {slot.Date}/{slot.Person}: {result.Status} {result.ErrorMessage}");
-                }
-                if (pushed)
-                {
-                    try { real = await opicentrumSyncService.FetchSalyArimAfternoonAsync(month); }
-                    catch (Exception ex) { AppLog.Warning(nameof(DutyCalendarService), "re-reading Opicentrum Sály a ARIM after writing failed", ex); }
-                }
-            }
-
-            if (real is null || real.Count == 0) return;
+            if (await ReadSalyArimColumnAsync(month) is not { Count: > 0 } real) return;
 
             List<string>? names = null;
             var namesDue = DateTime.UtcNow - Preferences.Default.Get(OpicentrumNamesPostedPreference, DateTime.MinValue) >= OpicentrumNamesRefresh;
@@ -344,19 +326,92 @@ public sealed class DutyCalendarService(ISecureVaultKeyStore vault, ITransportSe
                 catch (Exception ex) { AppLog.Warning(nameof(DutyCalendarService), "reading the Opicentrum staff names for the duty list failed", ex); }
             }
 
-            var posted = await PostDateAsync("duty/opicentrum",
-                new { Names = names, Afternoon = real.ToDictionary(r => Iso(r.Key), r => r.Value) }, CancellationToken.None);
+            var robot = await ReadRoboticColumnAsync(month);
+            var (posted, answer) = await PostOpicentrumAsync(names, real, robot);
             // Uploaded with the device's metrics, so a sync that does nothing can be diagnosed without the device in hand.
             AppLog.Event("duty.opicentrum-post", ("result", posted), ("days", real.Count), ("people", real.Values.Count(v => v.Length > 0)),
+                ("robot", robot?.Values.Count(v => v.Length > 0) ?? -1), ("push", answer?.Push?.Count ?? 0),
                 ("namesDue", namesDue), ("names", names?.Count ?? -1));
             if (posted == DutyActionResult.Ok && names is { Count: > 0 })
                 Preferences.Default.Set(OpicentrumNamesPostedPreference, DateTime.UtcNow);
             else if (posted != DutyActionResult.Ok)
-                AppLog.Warning(nameof(DutyCalendarService), $"posting Opicentrum names/afternoon to the relay failed: {posted}");
+                AppLog.Warning(nameof(DutyCalendarService), $"posting the Opicentrum columns to the relay failed: {posted}");
+
+            var changed = answer?.Changed == true;
+
+            // Days changed in the app that Opicentrum does not show yet: write them, then post once more so the relay sees them there.
+            var written = false;
+            foreach (var push in answer?.Push ?? [])
+            {
+                if (!DateOnly.TryParseExact(push.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)) continue;
+                var result = push.Calendar == Afternoon
+                    ? await opicentrumSyncService.AssignSalyArimAfternoonAsync(date, push.Person)
+                    : await opicentrumSyncService.AssignRoboticOperativaAsync(date, push.Person);
+                if (result.Status == Domain.ValueObjects.OpicentrumAfternoonAssignStatus.Success) written = true;
+                else AppLog.Warning(nameof(DutyCalendarService), $"writing {push.Calendar} {push.Date}/{push.Person} to Opicentrum: {result.Status} {result.ErrorMessage}");
+            }
+            if (written && await ReadSalyArimColumnAsync(month) is { } realAfter)
+                changed |= (await PostOpicentrumAsync(null, realAfter, await ReadRoboticColumnAsync(month))).Answer?.Changed == true;
+
+            // The relay does not push back to the device that posted, so refresh the open page and the workbook here.
+            if (changed)
+            {
+                Changed?.Invoke(this, EventArgs.Empty);
+                await RefreshWorkbookAsync();
+            }
         }
         catch (Exception ex)
         {
-            AppLog.Warning(nameof(DutyCalendarService), "syncing Odpolední směny with Opicentrum failed", ex);
+            AppLog.Warning(nameof(DutyCalendarService), "syncing the duty calendars with Opicentrum failed", ex);
+        }
+    }
+
+    private sealed record OpicentrumPush(string Calendar, string Date, string Person);
+
+    private sealed record OpicentrumAnswer(int Renamed, int Added, int SlotsChanged, List<OpicentrumPush>? Push)
+    {
+        public bool Changed => Renamed + Added + SlotsChanged > 0;
+    }
+
+    private async Task<IReadOnlyDictionary<DateOnly, string>?> ReadSalyArimColumnAsync(DateOnly month)
+    {
+        try { return await opicentrumSyncService.FetchSalyArimAfternoonAsync(month); }
+        catch (Exception ex)
+        {
+            AppLog.Warning(nameof(DutyCalendarService), "reading Opicentrum Sály a ARIM failed", ex);
+            return null;
+        }
+    }
+
+    private async Task<IReadOnlyDictionary<DateOnly, string>?> ReadRoboticColumnAsync(DateOnly month)
+    {
+        try { return await opicentrumSyncService.FetchRoboticOperativaAsync(month); }
+        catch (Exception ex)
+        {
+            AppLog.Warning(nameof(DutyCalendarService), "reading Opicentrum Roboti bonus failed", ex);
+            return null;
+        }
+    }
+
+    private async Task<(DutyActionResult Result, OpicentrumAnswer? Answer)> PostOpicentrumAsync(List<string>? names,
+        IReadOnlyDictionary<DateOnly, string> afternoon, IReadOnlyDictionary<DateOnly, string>? robot)
+    {
+        try
+        {
+            using var request = await CreateRequestAsync(HttpMethod.Post, "duty/opicentrum", new
+            {
+                Names = names,
+                Afternoon = afternoon.ToDictionary(r => Iso(r.Key), r => r.Value),
+                Robot = robot?.ToDictionary(r => Iso(r.Key), r => r.Value),
+            }, CancellationToken.None);
+            using var response = await Http.SendAsync(request);
+            if (!response.IsSuccessStatusCode)
+                return (response.StatusCode == HttpStatusCode.Forbidden ? DutyActionResult.Forbidden : DutyActionResult.Failed, null);
+            return (DutyActionResult.Ok, await response.Content.ReadFromJsonAsync<OpicentrumAnswer>());
+        }
+        catch
+        {
+            return (DutyActionResult.Failed, null);
         }
     }
 

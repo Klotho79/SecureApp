@@ -11,7 +11,7 @@ public partial class ContactsPage : ContentPage
     {
         InitializeComponent();
         BindingContext = _viewModel = viewModel;
-        _viewModel.RequestAddContact += OnRequestAddContact;
+        _viewModel.RequestContactForm += OnRequestContactForm;
     }
 
     protected override void OnAppearing()
@@ -20,7 +20,7 @@ public partial class ContactsPage : ContentPage
         _viewModel.LoadCommand.Execute(null);
     }
 
-    private async void OnRequestAddContact() => await Infrastructure.ShellNavigation.GoToAsync(nameof(AddContactPage));
+    private async void OnRequestContactForm(string query) => await Infrastructure.ShellNavigation.GoToAsync(nameof(AddContactPage) + query);
 
     // Desktop drag-and-drop reorder (2026-09-20, user's own ask) — MAUI's DragGestureRecognizer/
     // DropGestureRecognizer have no plain bindable-command shape for the drag payload itself, so this
