@@ -347,7 +347,7 @@ public sealed partial class DutyCalendarViewModel : ObservableObject
             CanEdit: manage,
             OpicentrumRealText: realText,
             LeaveWarning: !canLeave ? string.Empty
-                : "Opicentrum zatím neumí odepsat: jméno tam zůstane, dokud si den nevezme někdo jiný (tím se vymění).",
+                : "Odepsání se pošle i na Opicentrum (Nabídnout). Pokud to tamní účet nedovolí, jméno tam zůstane, dokud si den nevezme někdo jiný (tím se vymění).",
             CanEnd: canEnd,
             CanEditEnd: confirmed && !canEnd && (mineToday || (manage && date <= today)),
             EndedAt: endedAt,

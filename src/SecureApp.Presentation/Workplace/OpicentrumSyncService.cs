@@ -958,6 +958,74 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
     public Task<OpicentrumAfternoonAssignResult> AssignSalyArimAfternoonAsync(DateOnly date, string personName, CancellationToken ct = default)
         => AssignOdpoledkyAsync(date, personName, columnIndex: 0, ct);
 
+    /// <inheritdoc cref="IOpicentrumSyncService.ReleaseRoboticOperativaAsync"/>
+    public Task<OpicentrumAfternoonAssignResult> ReleaseRoboticOperativaAsync(DateOnly date, string personName, CancellationToken ct = default)
+        => ReleaseOdpoledkyAsync(date, personName, columnIndex: 2, ct);
+
+    /// <inheritdoc cref="IOpicentrumSyncService.ReleaseSalyArimAfternoonAsync"/>
+    public Task<OpicentrumAfternoonAssignResult> ReleaseSalyArimAfternoonAsync(DateOnly date, string personName, CancellationToken ct = default)
+        => ReleaseOdpoledkyAsync(date, personName, columnIndex: 0, ct);
+
+    private async Task<OpicentrumAfternoonAssignResult> ReleaseOdpoledkyAsync(DateOnly date, string personName, int columnIndex, CancellationToken ct)
+    {
+        var usernameBytes = await _vault.RetrieveSecretAsync(OpicentrumVaultKeys.Username, ct);
+        var passwordBytes = await _vault.RetrieveSecretAsync(OpicentrumVaultKeys.Password, ct);
+        if (usernameBytes is null || passwordBytes is null)
+            return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.LoginFailed, "Nejprve uložte přihlašovací údaje do Opicentra.");
+
+        using var http = CreateSessionClient(BaseUrl);
+
+        await LoginGate.WaitAsync(ct);
+        try
+        {
+            if (await LoginAsync(http, Encoding.UTF8.GetString(usernameBytes), Encoding.UTF8.GetString(passwordBytes), ct) is null)
+                return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.LoginFailed, "Přihlášení do Opicentra se nezdařilo.");
+
+            var html = await http.GetStringAsync("odpoledky.php?akce=ukazodpoledky", ct);
+            if (OdpoledkyRowCells(html, date) is not { } cells || cells.Count <= columnIndex)
+                return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.DateNotFound, $"{date:dd.MM.yyyy} nebyl na odpoledky.php nalezen (jiný měsíc?).");
+
+            var cell = cells[columnIndex];
+            var shown = WebUtility.HtmlDecode(StripTags(cell)).Trim();
+            // The command names nobody: it frees whoever is in the cell. So it is only sent while that is the person asked about.
+            if (!OpicentrumParsing.NamesMatch(shown, personName))
+                return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.Success, null);
+
+            var link = Regex.Match(cell, @"akce=uvolnitodpoledku[^""'\s<>]*", RegexOptions.None, TimeSpan.FromSeconds(5));
+            if (!link.Success)
+                return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.NoEditAccess, "Tento Opicentrum účet u dne nenabízí uvolnění („Nabídnout“).");
+
+            using var response = await http.GetAsync("odpoledky.php?" + WebUtility.HtmlDecode(link.Value), ct);
+            response.EnsureSuccessStatusCode();
+            var commandBody = await response.Content.ReadAsStringAsync(ct);
+
+            var confirmHtml = await http.GetStringAsync("odpoledky.php?akce=ukazodpoledky", ct);
+            var confirmCells = OdpoledkyRowCells(confirmHtml, date);
+            var shownAfter = confirmCells is not null && confirmCells.Count > columnIndex
+                ? WebUtility.HtmlDecode(StripTags(confirmCells[columnIndex])).Trim()
+                : null;
+            if (shownAfter is not null && !OpicentrumParsing.NamesMatch(shownAfter, personName))
+                return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.Success, null);
+
+            Infrastructure.AppLog.Event("opicentrum.odpoledky-unconfirmed",
+                ("column", columnIndex), ("command", "uvolnitodpoledku"),
+                ("reply", Truncate(Regex.Replace(WebUtility.HtmlDecode(StripTags(commandBody)), @"\s+", " ").Trim(), 160)),
+                ("cellBefore", Truncate(Regex.Replace(shown, @"\s+", " "), 60)),
+                ("cellAfter", Truncate(Regex.Replace(shownAfter ?? "(no row)", @"\s+", " "), 60)),
+                ("shapesAfter", confirmCells is not null && confirmCells.Count > columnIndex ? ActionShapes(confirmCells[columnIndex]) : ""));
+            return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.NotConfirmed, "Uvolnění bylo odesláno, ale jméno na webu zůstalo.");
+        }
+        catch (Exception ex)
+        {
+            return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.Failed, ex.Message);
+        }
+        finally
+        {
+            lock (SalyArimCacheLock) _salyArimCache = null;
+            LoginGate.Release();
+        }
+    }
+
     private async Task<OpicentrumAfternoonAssignResult> AssignOdpoledkyAsync(DateOnly date, string personName, int columnIndex, CancellationToken ct)
     {
         var usernameBytes = await _vault.RetrieveSecretAsync(OpicentrumVaultKeys.Username, ct);
@@ -988,19 +1056,32 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
                     ? new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.NoEditAccess, "Tento Opicentrum účet nemá na odpoledky.php práva přiřazovat konkrétní osobu.")
                     : new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.PersonNotFound, $"„{personName}“ nebyl mezi kandidáty na odpoledky.php nalezen.");
 
+            var command = candidate.Name is not null ? "priraditodpoledku" : "obsaditodpoledku";
             using var response = await http.GetAsync(candidate.Name is not null
                 ? $"odpoledky.php?akce=priraditodpoledku&idsluzby={cell.Value.IdSluzby}&idslouzici={candidate.IdSlouzici}"
                 : $"odpoledky.php?akce=obsaditodpoledku&idsluzby={cell.Value.IdSluzby}", ct);
             response.EnsureSuccessStatusCode();
+            var commandBody = await response.Content.ReadAsStringAsync(ct);
 
             // Confirm by re-fetching, same discipline as MoveRosterPersonAsync/PushNoteAsync — a 200 proves nothing on its own.
             var confirmHtml = await http.GetStringAsync("odpoledky.php?akce=ukazodpoledky", ct);
             // Read the cell's text, not its links: once taken, an ordinary account may get no link in it any more.
             var confirmCells = OdpoledkyRowCells(confirmHtml, date);
-            return confirmCells is not null && confirmCells.Count > columnIndex
-                && OpicentrumParsing.NamesMatch(WebUtility.HtmlDecode(StripTags(confirmCells[columnIndex])).Trim(), personName)
-                ? new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.Success, null)
-                : new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.NotConfirmed, "Požadavek byl odeslán, ale změna se na webu neprojevila — zkontrolujte to prosím ručně.");
+            var shownAfter = confirmCells is not null && confirmCells.Count > columnIndex
+                ? WebUtility.HtmlDecode(StripTags(confirmCells[columnIndex])).Trim()
+                : null;
+            if (shownAfter is not null && OpicentrumParsing.NamesMatch(shownAfter, personName))
+                return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.Success, null);
+
+            // Why the page ignored the request is not visible from the outside (2026-12-18: robot days sent from the owner's own account were not
+            // taken), so keep what Opicentrum answered and what the cell shows afterwards — visible text only, short, no ids.
+            Infrastructure.AppLog.Event("opicentrum.odpoledky-unconfirmed",
+                ("column", columnIndex), ("command", command),
+                ("reply", Truncate(Regex.Replace(WebUtility.HtmlDecode(StripTags(commandBody)), @"\s+", " ").Trim(), 160)),
+                ("cellBefore", Truncate(Regex.Replace(cell.Value.State, @"\s+", " "), 60)),
+                ("cellAfter", Truncate(Regex.Replace(shownAfter ?? "(no row)", @"\s+", " "), 60)),
+                ("shapesAfter", confirmCells is not null && confirmCells.Count > columnIndex ? ActionShapes(confirmCells[columnIndex]) : ""));
+            return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.NotConfirmed, "Požadavek byl odeslán, ale změna se na webu neprojevila — zkontrolujte to prosím ručně.");
         }
         catch (Exception ex)
         {
@@ -1056,7 +1137,7 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
             var robot = new Dictionary<DateOnly, string>();
             // Which commands the page offers this account (names only, no ids or people) — how a removal command would be found.
             Infrastructure.AppLog.Event("opicentrum.odpoledky-actions", ("actions", string.Join(",", Regex.Matches(html, "akce=([a-z_]+)", RegexOptions.None, TimeSpan.FromSeconds(5))
-                .Select(m => m.Groups[1].Value).Distinct().Order(StringComparer.Ordinal))));
+                .Select(m => m.Groups[1].Value).Distinct().Order(StringComparer.Ordinal))), ("shapes", ActionShapes(html)));
             // "VOLNÁ"/"BLOKOVANÁ" mean nobody, not a person called that.
             static string CellPerson(string cellHtml)
             {
@@ -1083,6 +1164,14 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
             }
             return new OdpoledkyColumns(result, robot);
         }, ct);
+
+    /// <summary>
+    /// The shape of every <c>akce=</c> link in some markup: command name plus the parameter names, never their values (so no ids or people),
+    /// e.g. <c>obsaditodpoledku?idsluzby</c>. How a command that was only seen by name (<c>uvolnitodpoledku</c>) is called is learnt from this.
+    /// </summary>
+    private static string ActionShapes(string html) => string.Join(",", Regex.Matches(html, @"akce=([a-z_]+)((?:&(?:amp;)?[a-z]+=[^&""'\s>]*)*)", RegexOptions.None, TimeSpan.FromSeconds(5))
+        .Select(m => m.Groups[1].Value + "?" + string.Join("&", Regex.Matches(m.Groups[2].Value, "[a-z]+(?==)").Select(p => p.Value)))
+        .Distinct().Order(StringComparer.Ordinal));
 
     private readonly record struct OdpoledkyCandidate(string Name, int IdSlouzici);
 

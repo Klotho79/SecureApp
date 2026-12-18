@@ -219,12 +219,13 @@ public sealed class DutyCalendarService(ISecureVaultKeyStore vault, ITransportSe
     {
         try
         {
-            if (change != OwnChange.Free)
+            await _opicentrumGate.WaitAsync();
+            try
             {
-                await _opicentrumGate.WaitAsync();
-                try { await WriteDayToOpicentrumAsync(date, calendarId); }
-                finally { _opicentrumGate.Release(); }
+                if (change == OwnChange.Free) await ReleaseDayOnOpicentrumAsync(date, calendarId);
+                else await WriteDayToOpicentrumAsync(date, calendarId);
             }
+            finally { _opicentrumGate.Release(); }
 
             await SyncWithOpicentrumAsync();
             if (Preferences.Default.Get(CanManagePreference, true)) await RefreshWorkbookAsync();
@@ -248,11 +249,85 @@ public sealed class DutyCalendarService(ISecureVaultKeyStore vault, ITransportSe
         var column = calendarId == Afternoon ? await ReadSalyArimColumnAsync(date) : await ReadRoboticColumnAsync(date);
         if (column is null || !column.TryGetValue(date, out var shown) || OpicentrumParsing.NamesMatch(shown, person)) return;
 
-        var result = calendarId == Afternoon
-            ? await opicentrumSyncService.AssignSalyArimAfternoonAsync(date, person)
-            : await opicentrumSyncService.AssignRoboticOperativaAsync(date, person);
+        // The user just asked for this one, so it is tried now whatever an earlier automatic attempt got.
+        await TryWriteAsync(calendarId, date, person, force: true);
+    }
+
+    /// <summary>
+    /// Sign-off: the "Nabídnout" button Opicentrum gives some accounts. Which name is still shown there is what the relay remembers for a day
+    /// freed in the app (<see cref="DutySlot.LeftOnOpicentrum"/>), so the request goes out only for a person Opicentrum really still shows.
+    /// An account without the button gets nothing sent and is not asked again (see <see cref="TryWriteAsync"/>); the name then stays on
+    /// Opicentrum until somebody else takes the day, as before.
+    /// </summary>
+    private async Task ReleaseDayOnOpicentrumAsync(DateOnly date, string calendarId)
+    {
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        if (date.Year != today.Year || date.Month != today.Month) return;
+
+        var calendar = await GetCalendarAsync(calendarId);
+        if (calendar?.Slots.FirstOrDefault(s => s.DateValue == date) is not { State: "free", LeftOnOpicentrum: { Length: > 0 } person }) return;
+        await TryWriteAsync(calendarId, date, person, force: true, release: true);
+    }
+
+    private readonly record struct WriteAttempt(DateTime AtUtc, Domain.ValueObjects.OpicentrumAfternoonAssignStatus Status, int Count);
+
+    private const int MaxAutomaticAttempts = 3;
+
+    /// <summary>What the last tries to write a day got, so a refused request is not sent again and again (2026-12-18: two days were re-sent every 12 minutes). Lives until the app restarts.</summary>
+    private readonly Dictionary<string, WriteAttempt> _writeAttempts = [];
+
+    /// <summary>
+    /// "This account may not do that" (or the day is not on the page) does not change from one sync to the next, so it is never asked again
+    /// (2026-12-18, user: "pokud je zápis bez oprávnění už neopakuj"). A request that was sent but not taken may be tried again, 30 minutes
+    /// apart, up to <see cref="MaxAutomaticAttempts"/> times.
+    /// </summary>
+    private static bool ShouldSkip(WriteAttempt last) =>
+        last.Status is Domain.ValueObjects.OpicentrumAfternoonAssignStatus.NoEditAccess or Domain.ValueObjects.OpicentrumAfternoonAssignStatus.PersonNotFound
+            or Domain.ValueObjects.OpicentrumAfternoonAssignStatus.DateNotFound
+        || last.Count >= MaxAutomaticAttempts
+        || DateTime.UtcNow - last.AtUtc < TimeSpan.FromMinutes(30);
+
+    /// <summary>
+    /// One request to Opicentrum for one day under this device's own login, with the failures that are worth a second go handled in one place:
+    /// a login that is refused straight after the previous one (seen between two writes in one sync) is retried once after a short wait, and
+    /// a day that was refused or not taken is not asked again as <see cref="ShouldSkip"/> says, unless <paramref name="force"/> (the user's own change).
+    /// </summary>
+    private async Task<Domain.ValueObjects.OpicentrumAfternoonAssignStatus?> TryWriteAsync(string calendarId, DateOnly date, string person, bool force, bool release = false)
+    {
+        var key = $"{(release ? "free" : "put")}|{calendarId}|{Iso(date)}|{person}";
+        var before = 0;
+        lock (_writeAttempts)
+        {
+            if (_writeAttempts.TryGetValue(key, out var last))
+            {
+                if (!force && ShouldSkip(last)) return null;
+                before = last.Count;
+            }
+        }
+
+        async Task<Domain.ValueObjects.OpicentrumAfternoonAssignResult> Send() => (calendarId == Afternoon, release) switch
+        {
+            (true, false) => await opicentrumSyncService.AssignSalyArimAfternoonAsync(date, person),
+            (true, true) => await opicentrumSyncService.ReleaseSalyArimAfternoonAsync(date, person),
+            (false, false) => await opicentrumSyncService.AssignRoboticOperativaAsync(date, person),
+            (false, true) => await opicentrumSyncService.ReleaseRoboticOperativaAsync(date, person),
+        };
+
+        var result = await Send();
+        if (result.Status == Domain.ValueObjects.OpicentrumAfternoonAssignStatus.LoginFailed)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(3));
+            result = await Send();
+        }
+
+        lock (_writeAttempts)
+        {
+            if (result.Status == Domain.ValueObjects.OpicentrumAfternoonAssignStatus.Success) _writeAttempts.Remove(key);
+            else _writeAttempts[key] = new WriteAttempt(DateTime.UtcNow, result.Status, before + 1);
+        }
         if (result.Status != Domain.ValueObjects.OpicentrumAfternoonAssignStatus.Success)
-            AppLog.Warning(nameof(DutyCalendarService), $"writing {calendarId} {Iso(date)}/{person} to Opicentrum: {result.Status} {result.ErrorMessage}");
+            AppLog.Warning(nameof(DutyCalendarService), $"{(release ? "releasing" : "writing")} {calendarId} {Iso(date)}/{person} on Opicentrum: {result.Status} {result.ErrorMessage}");
+        return result.Status;
     }
 
     private const string OpicentrumNamesPostedPreference = "duty.opicentrumNamesPostedAt";
@@ -344,11 +419,10 @@ public sealed class DutyCalendarService(ISecureVaultKeyStore vault, ITransportSe
             foreach (var push in answer?.Push ?? [])
             {
                 if (!DateOnly.TryParseExact(push.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)) continue;
-                var result = push.Calendar == Afternoon
-                    ? await opicentrumSyncService.AssignSalyArimAfternoonAsync(date, push.Person)
-                    : await opicentrumSyncService.AssignRoboticOperativaAsync(date, push.Person);
-                if (result.Status == Domain.ValueObjects.OpicentrumAfternoonAssignStatus.Success) written = true;
-                else AppLog.Warning(nameof(DutyCalendarService), $"writing {push.Calendar} {push.Date}/{push.Person} to Opicentrum: {result.Status} {result.ErrorMessage}");
+                var status = await TryWriteAsync(push.Calendar, date, push.Person, force: false);
+                if (status == Domain.ValueObjects.OpicentrumAfternoonAssignStatus.Success) written = true;
+                // A short pause between requests: the login straight after a write was refused once.
+                if (status is not null) await Task.Delay(TimeSpan.FromSeconds(1.5));
             }
             if (written && await ReadSalyArimColumnAsync(month) is { } realAfter)
                 changed |= (await PostOpicentrumAsync(null, realAfter, await ReadRoboticColumnAsync(month))).Answer?.Changed == true;

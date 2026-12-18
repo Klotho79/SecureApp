@@ -187,4 +187,16 @@ public interface IOpicentrumSyncService
     /// unbuilt follow-up; current month only).
     /// </summary>
     Task<OpicentrumAfternoonAssignResult> AssignSalyArimAfternoonAsync(DateOnly date, string personName, CancellationToken ct = default);
+
+    /// <summary>
+    /// Sign-off on odpoledky.php's "Roboti bonus" cell: the "Nabídnout" button at the bottom of the name list that opens under the cell's pencil
+    /// (2026-12-18, user: "po kliknutí na tužku ... dole tlačítko nabídnout, které uvolní pozici"), a link <c>akce=uvolnitodpoledku…</c> inside the
+    /// cell that only some accounts get. The link is used exactly as the page offers it. It names no person, so it is sent only while the cell
+    /// still shows <paramref name="personName"/>; an account whose cell has no such link gets <see cref="OpicentrumAfternoonAssignStatus.NoEditAccess"/>
+    /// and nothing is sent. Whether it happened is read back from the page. Current month only.
+    /// </summary>
+    Task<OpicentrumAfternoonAssignResult> ReleaseRoboticOperativaAsync(DateOnly date, string personName, CancellationToken ct = default);
+
+    /// <summary>The same sign-off on the "Sály a ARIM" cell (Odpolední směny); see <see cref="ReleaseRoboticOperativaAsync"/>.</summary>
+    Task<OpicentrumAfternoonAssignResult> ReleaseSalyArimAfternoonAsync(DateOnly date, string personName, CancellationToken ct = default);
 }
