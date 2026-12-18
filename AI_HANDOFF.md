@@ -1,5 +1,11 @@
 # AI Handoff
 
+## Release 0.1.76 (182), 2026-12-18 — sign-off on Opicentrum, no repeated refused writes, diagnostics (commits 44af46c + f091d73)
+
+Released on the user's "Vydej". Contains the section below ("Duty write to Opicentrum: throttle, diagnostics, sign-off"); its "NOT committed / NOT released" note is now done. Client only: the relay was NOT redeployed (still the 0.1.75 build).
+- APK 45,158,910 B (1,726 entries, arm64-v8a, signer unchanged `6e753928…27c`), SHA-256 `6C78F400…F733`; Windows zip 68,001,648 B (213), SHA-256 `88BB5072…973E`. Public round trip matched.
+- **Not verified**: the sign-off against live Opicentrum (link shape and what "Nabídnout" leaves in the cell are assumptions), any screen on a device.
+- **To check after first use** (relay `device_app_logs`, kind metrics): `opicentrum.odpoledky-actions` field `shapes` (how `uvolnitodpoledku` is called), `opicentrum.odpoledky-unconfirmed` (Opicentrum's reply and the cell after a write/sign-off that did not show), warnings "releasing …" / "writing …" from `DutyCalendarService`.
 ## Duty write to Opicentrum: throttle, diagnostics, sign-off (2026-12-18, NOT committed, NOT released)
 
 Why: 0.1.75 logs showed robot 18.12./21.12. never reaching Opicentrum (`NotConfirmed` from the owner's own account, `NoEditAccess` from another account, `LoginFailed` on a second login right after the first) and the same two days re-sent every sync (~12 min).
