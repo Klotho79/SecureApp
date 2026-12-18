@@ -1,5 +1,14 @@
 # AI Handoff
 
+## Opicentrum duty write fixed from the live page (2026-12-18, after 0.1.76; NOT committed, NOT released)
+
+Logged in to the live page (user gave an account with edit rights) and read how `odpoledky.php` really works — details in memory `opicentrum-and-relay-quick-reference`. Findings that explain every `NotConfirmed`/`NoEditAccess` since 0.1.75:
+- The pencil `obsaditodpoledku` opens a picker for accounts with edit rights (user: only Dvořák, Mana, Gabrhelík, Stibor); the write is the second request `priraditodpoledku&idsluzby&idslouzici=<person id>`. Ordinary accounts: the pencil takes the day for the account's owner at once. The app only ever sent the first request, so nothing was written. Month is a URL parameter (`&rok=2027&mesic=1`), no POST needed.
+- Live test, with the user's request to push his state: wrote robot 18.12.2026 = Vilém Dvořák (idsluzby 612, person 10) by hand; the cell then showed the name and a `uvolnitodpoledku` link. Nothing else was written by hand.
+Changes (Windows + Android Debug 0 errors, nothing run against the live write path from the app):
+- `OpicentrumSyncService`: reads/writes use `OdpoledkyUrl(month)`; cache per month; `AssignOdpoledkyAsync` = (in-cell list) or pencil → if a list comes back pick the person → `priraditodpoledku`; account remembered as picker-capable in Preferences `opicentrum.odpoledky.pickerAccount`; for someone else's name nothing is sent unless that account is known to get the list (otherwise the pencil would put the account's owner there); ordinary account + own name = pencil alone. `ReleaseOdpoledkyAsync`: own-day `uvolnitodpoledku` link, or (known picker account, someone else's day) POST `idslouzici=998` from the picker page. `PickerPeople` skips only ids 998/999.
+- `DutyCalendarService`: current-month guards removed; `ReadSyncColumnsAsync` posts this and next month (relay unchanged — it already hands back later-month days).
+- Open: first write from an ordinary account, release click, Hanke/others on days where the picker omits them (list is per day) — check metrics `opicentrum.odpoledky-unconfirmed` / warnings after release. Needs the user's "Vydej" for 0.1.77 (183).
 ## Release 0.1.76 (182), 2026-12-18 — sign-off on Opicentrum, no repeated refused writes, diagnostics (commits 44af46c + f091d73)
 
 Released on the user's "Vydej". Contains the section below ("Duty write to Opicentrum: throttle, diagnostics, sign-off"); its "NOT committed / NOT released" note is now done. Client only: the relay was NOT redeployed (still the 0.1.75 build).

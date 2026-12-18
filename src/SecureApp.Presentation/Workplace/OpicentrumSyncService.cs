@@ -978,12 +978,12 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
         await LoginGate.WaitAsync(ct);
         try
         {
-            if (await LoginAsync(http, Encoding.UTF8.GetString(usernameBytes), Encoding.UTF8.GetString(passwordBytes), ct) is null)
+            if (await LoginAsync(http, Encoding.UTF8.GetString(usernameBytes), Encoding.UTF8.GetString(passwordBytes), ct) is not { } accountName)
                 return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.LoginFailed, "Přihlášení do Opicentra se nezdařilo.");
 
-            var html = await http.GetStringAsync("odpoledky.php?akce=ukazodpoledky", ct);
+            var html = await http.GetStringAsync(OdpoledkyUrl(date), ct);
             if (OdpoledkyRowCells(html, date) is not { } cells || cells.Count <= columnIndex)
-                return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.DateNotFound, $"{date:dd.MM.yyyy} nebyl na odpoledky.php nalezen (jiný měsíc?).");
+                return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.DateNotFound, $"{date:dd.MM.yyyy} nebyl na odpoledky.php nalezen.");
 
             var cell = cells[columnIndex];
             var shown = WebUtility.HtmlDecode(StripTags(cell)).Trim();
@@ -991,15 +991,33 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
             if (!OpicentrumParsing.NamesMatch(shown, personName))
                 return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.Success, null);
 
+            string commandBody;
+            // On a day of the logged-in account the cell carries its own sign-off link (title "nabídnout odpoledku ostatním", seen 2026-12-18).
             var link = Regex.Match(cell, @"akce=uvolnitodpoledku[^""'\s<>]*", RegexOptions.None, TimeSpan.FromSeconds(5));
-            if (!link.Success)
-                return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.NoEditAccess, "Tento Opicentrum účet u dne nenabízí uvolnění („Nabídnout“).");
+            if (link.Success)
+            {
+                using var response = await http.GetAsync("odpoledky.php?" + WebUtility.HtmlDecode(link.Value), ct);
+                response.EnsureSuccessStatusCode();
+                commandBody = await response.Content.ReadAsStringAsync(ct);
+            }
+            else
+            {
+                // Someone else's day, for an account with edit rights: the "Nabídnout" button under the list of people (opened by the pencil) is a
+                // POST of person 998. Opening the pencil is safe only for such an account (for any other it takes the day for its owner).
+                var idMatch = Regex.Match(cell, @"akce=obsaditodpoledku&idsluzby=(\d+)", RegexOptions.None, TimeSpan.FromSeconds(5));
+                if (!idMatch.Success || Microsoft.Maui.Storage.Preferences.Default.Get(PickerAccountPreference, string.Empty) != accountName)
+                    return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.NoEditAccess, "Tento Opicentrum účet u dne nenabízí uvolnění („Nabídnout“).");
 
-            using var response = await http.GetAsync("odpoledky.php?" + WebUtility.HtmlDecode(link.Value), ct);
-            response.EnsureSuccessStatusCode();
-            var commandBody = await response.Content.ReadAsStringAsync(ct);
+                var idSluzby = int.Parse(idMatch.Groups[1].Value, CultureInfo.InvariantCulture);
+                var openBody = await http.GetStringAsync($"odpoledky.php?akce=obsaditodpoledku&idsluzby={idSluzby}", ct);
+                if (!openBody.Contains($"akce=priraditodpoledku&idsluzby={idSluzby}&idslouzici={OfferPersonId}", StringComparison.Ordinal))
+                    return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.NoEditAccess, "Opicentrum nenabídlo tlačítko „Nabídnout“.");
+                using var offer = await http.PostAsync($"odpoledky.php?akce=priraditodpoledku&idsluzby={idSluzby}&idslouzici={OfferPersonId}", new FormUrlEncodedContent(new Dictionary<string, string>()), ct);
+                offer.EnsureSuccessStatusCode();
+                commandBody = await offer.Content.ReadAsStringAsync(ct);
+            }
 
-            var confirmHtml = await http.GetStringAsync("odpoledky.php?akce=ukazodpoledky", ct);
+            var confirmHtml = await http.GetStringAsync(OdpoledkyUrl(date), ct);
             var confirmCells = OdpoledkyRowCells(confirmHtml, date);
             var shownAfter = confirmCells is not null && confirmCells.Count > columnIndex
                 ? WebUtility.HtmlDecode(StripTags(confirmCells[columnIndex])).Trim()
@@ -1021,7 +1039,7 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
         }
         finally
         {
-            lock (SalyArimCacheLock) _salyArimCache = null;
+            lock (SalyArimCacheLock) _salyArimCache.Clear();
             LoginGate.Release();
         }
     }
@@ -1041,30 +1059,61 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
             if (await LoginAsync(http, Encoding.UTF8.GetString(usernameBytes), Encoding.UTF8.GetString(passwordBytes), ct) is not { } accountName)
                 return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.LoginFailed, "Přihlášení do Opicentra se nezdařilo.");
 
-            var html = await http.GetStringAsync("odpoledky.php?akce=ukazodpoledky", ct);
+            var html = await http.GetStringAsync(OdpoledkyUrl(date), ct);
             var cell = FindOdpoledkyCell(html, date, columnIndex);
             if (cell is null)
-                return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.DateNotFound, $"{date:dd.MM.yyyy} nebyl na odpoledky.php nalezen (jiný měsíc?).");
+                return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.DateNotFound, $"{date:dd.MM.yyyy} nebyl na odpoledky.php nalezen.");
 
             var candidate = cell.Value.Candidates.FirstOrDefault(c => OpicentrumParsing.NamesMatch(c.Name, personName));
-            // Two requests exist: assign a person picked from the page's list, or "obsadit" = the logged-in account takes the day. The second
-            // can only ever write the account's owner, so it is the request for one's own sign-up when the page offers no list. Whether
-            // either is allowed is Opicentrum's decision; the re-read below says whether it happened.
             var own = OpicentrumParsing.NamesMatch(accountName, personName);
-            if (candidate.Name is null && !own)
-                return cell.Value.Candidates.Count == 0
-                    ? new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.NoEditAccess, "Tento Opicentrum účet nemá na odpoledky.php práva přiřazovat konkrétní osobu.")
-                    : new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.PersonNotFound, $"„{personName}“ nebyl mezi kandidáty na odpoledky.php nalezen.");
+            var command = "priraditodpoledku";
+            string commandBody;
+            if (candidate.Name is not null)
+            {
+                // The page itself carried the list of people in the cell.
+                using var response = await http.GetAsync($"odpoledky.php?akce=priraditodpoledku&idsluzby={cell.Value.IdSluzby}&idslouzici={candidate.IdSlouzici}", ct);
+                response.EnsureSuccessStatusCode();
+                commandBody = await response.Content.ReadAsStringAsync(ct);
+            }
+            else
+            {
+                if (cell.Value.Candidates.Count > 0)
+                    return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.PersonNotFound, $"„{personName}“ nebyl mezi kandidáty na odpoledky.php nalezen.");
 
-            var command = candidate.Name is not null ? "priraditodpoledku" : "obsaditodpoledku";
-            using var response = await http.GetAsync(candidate.Name is not null
-                ? $"odpoledky.php?akce=priraditodpoledku&idsluzby={cell.Value.IdSluzby}&idslouzici={candidate.IdSlouzici}"
-                : $"odpoledky.php?akce=obsaditodpoledku&idsluzby={cell.Value.IdSluzby}", ct);
-            response.EnsureSuccessStatusCode();
-            var commandBody = await response.Content.ReadAsStringAsync(ct);
+                // The pencil ("obsadit") writes nothing for an account with edit rights — it opens a page with the list of people, and the choice
+                // is a second request (2026-12-18, read from the live page; before this the app sent only the first one and nothing was ever
+                // written). For every other account the pencil takes the day for the account's own owner at once. So it must not be sent for
+                // somebody else's name unless this account is already known to get the list (seen once, remembered), or it would put the
+                // account's owner on that person's day.
+                var knownPicker = Microsoft.Maui.Storage.Preferences.Default.Get(PickerAccountPreference, string.Empty) == accountName;
+                if (!own && !knownPicker)
+                    return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.NoEditAccess, "Tento Opicentrum účet nemá na odpoledky.php práva přiřazovat konkrétní osobu.");
+
+                using var open = await http.GetAsync($"odpoledky.php?akce=obsaditodpoledku&idsluzby={cell.Value.IdSluzby}", ct);
+                open.EnsureSuccessStatusCode();
+                var openBody = await open.Content.ReadAsStringAsync(ct);
+                var people = PickerPeople(openBody, cell.Value.IdSluzby);
+                if (people.Count > 0)
+                {
+                    Microsoft.Maui.Storage.Preferences.Default.Set(PickerAccountPreference, accountName);
+                    var pick = people.FirstOrDefault(p => OpicentrumParsing.NamesMatch(p.Name, personName));
+                    if (pick.Name is null)
+                        return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.PersonNotFound, $"„{personName}“ nebyl v seznamu na odpoledky.php nalezen.");
+                    using var chosen = await http.GetAsync($"odpoledky.php?akce=priraditodpoledku&idsluzby={cell.Value.IdSluzby}&idslouzici={pick.IdSlouzici}", ct);
+                    chosen.EnsureSuccessStatusCode();
+                    commandBody = await chosen.Content.ReadAsStringAsync(ct);
+                }
+                else
+                {
+                    command = "obsaditodpoledku";
+                    commandBody = openBody;
+                    if (!own)
+                        return new OpicentrumAfternoonAssignResult(OpicentrumAfternoonAssignStatus.Failed, "Opicentrum nenabídl seznam jmen; den mohl být obsazen přihlášeným účtem.");
+                }
+            }
 
             // Confirm by re-fetching, same discipline as MoveRosterPersonAsync/PushNoteAsync — a 200 proves nothing on its own.
-            var confirmHtml = await http.GetStringAsync("odpoledky.php?akce=ukazodpoledky", ct);
+            var confirmHtml = await http.GetStringAsync(OdpoledkyUrl(date), ct);
             // Read the cell's text, not its links: once taken, an ordinary account may get no link in it any more.
             var confirmCells = OdpoledkyRowCells(confirmHtml, date);
             var shownAfter = confirmCells is not null && confirmCells.Count > columnIndex
@@ -1089,7 +1138,7 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
         }
         finally
         {
-            lock (SalyArimCacheLock) _salyArimCache = null; // whatever the outcome, the next read of the column must see the page as it is now
+            lock (SalyArimCacheLock) _salyArimCache.Clear(); // whatever the outcome, the next read of the column must see the page as it is now
             LoginGate.Release();
         }
     }
@@ -1101,7 +1150,11 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
     /// </summary>
     private static readonly TimeSpan SalyArimCacheLifetime = TimeSpan.FromSeconds(60);
     private static readonly object SalyArimCacheLock = new();
-    private static (DateOnly Month, DateTimeOffset FetchedAtUtc, Task<OdpoledkyColumns> Read)? _salyArimCache;
+    // One entry per month: the page takes the month in its address, and the manager sync reads this month and the next one together.
+    private static readonly Dictionary<DateOnly, (DateTimeOffset FetchedAtUtc, Task<OdpoledkyColumns> Read)> _salyArimCache = [];
+
+    /// <summary>The month's page. Month and year go in the address (found 2026-12-18 from the page's own form, which sends <c>mesic</c> and <c>rok</c>; without them the page shows the current month).</summary>
+    private static string OdpoledkyUrl(DateOnly month) => $"odpoledky.php?akce=ukazodpoledky&rok={month.Year}&mesic={month.Month}";
 
     private sealed record OdpoledkyColumns(IReadOnlyDictionary<DateOnly, string> SalyArim, IReadOnlyDictionary<DateOnly, string> Robot);
 
@@ -1118,13 +1171,13 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
         Task<OdpoledkyColumns> read;
         lock (SalyArimCacheLock)
         {
-            if (_salyArimCache is { } cached && cached.Month == key && DateTimeOffset.UtcNow - cached.FetchedAtUtc < SalyArimCacheLifetime
+            if (_salyArimCache.TryGetValue(key, out var cached) && DateTimeOffset.UtcNow - cached.FetchedAtUtc < SalyArimCacheLifetime
                 && !cached.Read.IsFaulted && !cached.Read.IsCanceled)
                 return cached.Read;
 
             // The shared read must not die with the first caller's token — it runs on its own and each caller just stops waiting for it.
-            read = FetchOdpoledkyCoreAsync(month, CancellationToken.None);
-            _salyArimCache = (key, DateTimeOffset.UtcNow, read);
+            read = FetchOdpoledkyCoreAsync(key, CancellationToken.None);
+            _salyArimCache[key] = (DateTimeOffset.UtcNow, read);
         }
         return read.WaitAsync(ct);
     }
@@ -1132,7 +1185,7 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
     private Task<OdpoledkyColumns> FetchOdpoledkyCoreAsync(DateOnly month, CancellationToken ct) =>
         WithSessionAsync(async http =>
         {
-            var html = await http.GetStringAsync("odpoledky.php?akce=ukazodpoledky", ct);
+            var html = await http.GetStringAsync(OdpoledkyUrl(month), ct);
             var result = new Dictionary<DateOnly, string>();
             var robot = new Dictionary<DateOnly, string>();
             // Which commands the page offers this account (names only, no ids or people) — how a removal command would be found.
@@ -1172,6 +1225,27 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
     private static string ActionShapes(string html) => string.Join(",", Regex.Matches(html, @"akce=([a-z_]+)((?:&(?:amp;)?[a-z]+=[^&""'\s>]*)*)", RegexOptions.None, TimeSpan.FromSeconds(5))
         .Select(m => m.Groups[1].Value + "?" + string.Join("&", Regex.Matches(m.Groups[2].Value, "[a-z]+(?==)").Select(p => p.Value)))
         .Distinct().Order(StringComparer.Ordinal));
+
+    /// <summary>The Opicentrum account that was seen getting the list of people when opening the pencil — the few accounts with edit rights (2026-12-18, user: only himself, Mana, Gabrhelík and Stibor).</summary>
+    private const string PickerAccountPreference = "opicentrum.odpoledky.pickerAccount";
+
+    /// <summary>The two buttons under the list are requests for "person" 998 (Nabídnout = free the duty for others) and 999 (Blokovat); real people have other ids, including ones above 1000.</summary>
+    private const int OfferPersonId = 998;
+
+    private const int BlockPersonId = 999;
+
+    /// <summary>The people the page "Obsazení služby … lékařem" offers for one duty: each name is a link <c>priraditodpoledku&amp;idsluzby=N&amp;idslouzici=P</c>; ids 998 ("Nabídnout") and 999 ("Blokovat") are buttons, not people.</summary>
+    private static List<OdpoledkyCandidate> PickerPeople(string html, int idSluzby)
+    {
+        var people = new List<OdpoledkyCandidate>();
+        foreach (Match m in Regex.Matches(html, $"akce=priraditodpoledku&idsluzby={idSluzby}&idslouzici=(\\d+)\"[^>]*>(.*?)</a>", RegexOptions.Singleline, TimeSpan.FromSeconds(5)))
+        {
+            var id = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+            var name = WebUtility.HtmlDecode(StripTags(m.Groups[2].Value)).Trim();
+            if (id is not (OfferPersonId or BlockPersonId) && name.Any(char.IsLetter)) people.Add(new OdpoledkyCandidate(name, id));
+        }
+        return people;
+    }
 
     private readonly record struct OdpoledkyCandidate(string Name, int IdSlouzici);
 

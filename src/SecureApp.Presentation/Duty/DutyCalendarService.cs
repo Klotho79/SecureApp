@@ -238,10 +238,6 @@ public sealed class DutyCalendarService(ISecureVaultKeyStore vault, ITransportSe
 
     private async Task WriteDayToOpicentrumAsync(DateOnly date, string calendarId)
     {
-        var today = DateOnly.FromDateTime(DateTime.Today);
-        // The page the request is built from lists the current month only.
-        if (date.Year != today.Year || date.Month != today.Month) return;
-
         var calendar = await GetCalendarAsync(calendarId);
         if (calendar?.Slots.FirstOrDefault(s => s.DateValue == date) is not { State: "confirmed", Person: { } person }) return;
         if (calendar.FullNames is { } fullNames && fullNames.TryGetValue(person, out var fullName)) person = fullName;
@@ -261,9 +257,6 @@ public sealed class DutyCalendarService(ISecureVaultKeyStore vault, ITransportSe
     /// </summary>
     private async Task ReleaseDayOnOpicentrumAsync(DateOnly date, string calendarId)
     {
-        var today = DateOnly.FromDateTime(DateTime.Today);
-        if (date.Year != today.Year || date.Month != today.Month) return;
-
         var calendar = await GetCalendarAsync(calendarId);
         if (calendar?.Slots.FirstOrDefault(s => s.DateValue == date) is not { State: "free", LeftOnOpicentrum: { Length: > 0 } person }) return;
         await TryWriteAsync(calendarId, date, person, force: true, release: true);
@@ -391,7 +384,8 @@ public sealed class DutyCalendarService(ISecureVaultKeyStore vault, ITransportSe
 
             var today = DateOnly.FromDateTime(DateTime.Today);
             var month = new DateOnly(today.Year, today.Month, 1);
-            if (await ReadSalyArimColumnAsync(month) is not { Count: > 0 } real) return;
+            var (realColumn, robot) = await ReadSyncColumnsAsync(month);
+            if (realColumn is not { Count: > 0 } real) return;
 
             List<string>? names = null;
             var namesDue = DateTime.UtcNow - Preferences.Default.Get(OpicentrumNamesPostedPreference, DateTime.MinValue) >= OpicentrumNamesRefresh;
@@ -401,7 +395,6 @@ public sealed class DutyCalendarService(ISecureVaultKeyStore vault, ITransportSe
                 catch (Exception ex) { AppLog.Warning(nameof(DutyCalendarService), "reading the Opicentrum staff names for the duty list failed", ex); }
             }
 
-            var robot = await ReadRoboticColumnAsync(month);
             var (posted, answer) = await PostOpicentrumAsync(names, real, robot);
             // Uploaded with the device's metrics, so a sync that does nothing can be diagnosed without the device in hand.
             AppLog.Event("duty.opicentrum-post", ("result", posted), ("days", real.Count), ("people", real.Values.Count(v => v.Length > 0)),
@@ -424,8 +417,8 @@ public sealed class DutyCalendarService(ISecureVaultKeyStore vault, ITransportSe
                 // A short pause between requests: the login straight after a write was refused once.
                 if (status is not null) await Task.Delay(TimeSpan.FromSeconds(1.5));
             }
-            if (written && await ReadSalyArimColumnAsync(month) is { } realAfter)
-                changed |= (await PostOpicentrumAsync(null, realAfter, await ReadRoboticColumnAsync(month))).Answer?.Changed == true;
+            if (written && await ReadSyncColumnsAsync(month) is ({ } realAfter, var robotAfter))
+                changed |= (await PostOpicentrumAsync(null, realAfter, robotAfter)).Answer?.Changed == true;
 
             // The relay does not push back to the device that posted, so refresh the open page and the workbook here.
             if (changed)
@@ -445,6 +438,30 @@ public sealed class DutyCalendarService(ISecureVaultKeyStore vault, ITransportSe
     private sealed record OpicentrumAnswer(int Renamed, int Added, int SlotsChanged, List<OpicentrumPush>? Push)
     {
         public bool Changed => Renamed + Added + SlotsChanged > 0;
+    }
+
+    /// <summary>
+    /// What the sync posts: this month's two columns and, when its page can be read, next month's too — a day signed up in the app ahead of
+    /// time (2026-12-18: 6. and 7. 1.) is only handed back to be written once Opicentrum has been read for its month. The page takes the month
+    /// in its address, so nothing is limited to the current month any more. A next month that cannot be read is simply left out.
+    /// </summary>
+    private async Task<(Dictionary<DateOnly, string>? Afternoon, Dictionary<DateOnly, string>? Robot)> ReadSyncColumnsAsync(DateOnly month)
+    {
+        var afternoon = await ReadSalyArimColumnAsync(month);
+        var robot = await ReadRoboticColumnAsync(month);
+        var next = month.AddMonths(1);
+        var nextAfternoon = await ReadSalyArimColumnAsync(next);
+        var nextRobot = await ReadRoboticColumnAsync(next);
+
+        static Dictionary<DateOnly, string>? Merge(IReadOnlyDictionary<DateOnly, string>? first, IReadOnlyDictionary<DateOnly, string>? second)
+        {
+            if (first is null) return null;
+            var all = new Dictionary<DateOnly, string>(first);
+            if (second is not null) foreach (var (day, text) in second) all[day] = text;
+            return all;
+        }
+
+        return (Merge(afternoon, nextAfternoon), Merge(robot, nextRobot));
     }
 
     private async Task<IReadOnlyDictionary<DateOnly, string>?> ReadSalyArimColumnAsync(DateOnly month)

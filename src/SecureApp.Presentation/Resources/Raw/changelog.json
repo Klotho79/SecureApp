@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.1.77",
+    "code": 183,
+    "date": "18. 12. 2026",
+    "items": [
+      "Zápis do Opicentra opraven podle skutečné stránky: u účtů s právem úprav se po kliknutí na tužku vybere jméno a teprve to zapíše den. Dosud se odeslal jen první krok, takže se nic nezapsalo.",
+      "Zápis i čtení Opicentra fungují pro libovolný měsíc, ne jen aktuální; synchronizace posílá aktuální a příští měsíc, takže se propíšou i dny zapsané dopředu.",
+      "Odepsání: u vlastního dne se použije odkaz „nabídnout ostatním“, u cizího dne tlačítko „Nabídnout“ (jen účet s právy).",
+      "Jméno jiné osoby se pošle jen z účtu, který na Opicentru dostává seznam jmen; jinak se nic neodešle."
+    ]
+  },
+  {
     "version": "0.1.76",
     "code": 182,
     "date": "18. 12. 2026",
