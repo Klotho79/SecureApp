@@ -8,7 +8,8 @@
       "Zápis do Opicentra, který účet nedovolí, se už neopakuje. Nepotvrzený zápis se zkusí nejvýš třikrát, po 30 minutách; při odmítnutém přihlášení se zkusí ještě jednou po krátké pauze.",
       "Diagnostika: při nepotvrzeném zápisu se zaznamená, co Opicentrum odpovědělo, aby šlo zjistit, proč se jméno neprojevilo."
     ]
-  },  {
+  },
+  {
     "version": "0.1.75",
     "code": 181,
     "date": "17. 12. 2026",
