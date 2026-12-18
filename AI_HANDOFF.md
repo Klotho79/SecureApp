@@ -1,5 +1,11 @@
 # AI Handoff
 
+## Release 0.1.77 (183), 2026-12-18 — two-step Opicentrum write, any month, sign-off (commit 21568dc)
+
+Released on the user's "Vydej". Contains the section below ("Opicentrum duty write fixed from the live page"); its "NOT committed / NOT released" note is now done. Client only: the relay was NOT redeployed (still the 0.1.75 build, compatible).
+- APK 45,163,006 B (1,726 entries, arm64-v8a, signer unchanged `6e753928…27c`), SHA-256 `F1EB6D24…753A`; Windows zip 68,005,880 B (213), SHA-256 `2BFC59BF…06CD`. Public round trip matched.
+- **Not verified**: a write from the app itself (only one hand-made write of robot 18.12. was verified live), any account that is not a picker account, the release click, any screen on a device.
+- **To check after first use**: robot 18.12., 21.12. (Hanke), 6.1., 7.1. on Opicentrum; Preferences `opicentrum.odpoledky.pickerAccount` set on the user's devices (indirectly: later writes of other people work); metrics `opicentrum.odpoledky-unconfirmed`, `duty.opicentrum-post`, warnings "writing/releasing …" from `DutyCalendarService`.
 ## Opicentrum duty write fixed from the live page (2026-12-18, after 0.1.76; NOT committed, NOT released)
 
 Logged in to the live page (user gave an account with edit rights) and read how `odpoledky.php` really works — details in memory `opicentrum-and-relay-quick-reference`. Findings that explain every `NotConfirmed`/`NoEditAccess` since 0.1.75:
