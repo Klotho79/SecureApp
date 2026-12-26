@@ -382,6 +382,14 @@ public sealed class DutyCalendarService(ISecureVaultKeyStore vault, ITransportSe
         {
             if (await GetCalendarAsync(Afternoon) is not { CanManage: true }) return;
 
+            // Afternoon's own cache file just got refreshed above (needed for the CanManage check); Robot's
+            // calendar-robot.json otherwise only updates when THIS device opens Robotická operativa itself or
+            // writes to it (GetCalendarAsync's other call sites) — so a Modifier who never opens that page has
+            // a stale/empty widget mark for their own robot duty forever, even though every push already brings
+            // this method here. Best-effort, same as every other read in this method.
+            try { await GetCalendarAsync(Robot); }
+            catch (Exception ex) { AppLog.Warning(nameof(DutyCalendarService), "refreshing the cached Robotická operativa calendar failed", ex); }
+
             var today = DateOnly.FromDateTime(DateTime.Today);
             var month = new DateOnly(today.Year, today.Month, 1);
             var (realColumn, robot) = await ReadSyncColumnsAsync(month);
