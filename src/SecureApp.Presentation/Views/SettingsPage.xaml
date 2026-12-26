@@ -341,11 +341,11 @@
                     </VerticalStackLayout>
                 </Border>
 
-                <!-- Admin-only experimental style & layout switcher (2026-12-04) -->
-                <Border Style="{StaticResource CardBorder}" IsVisible="{Binding IsAdminEffective}">
+                <!-- Style & layout switcher — Admin-only preview 2026-12-04, opened to every role 2026-12-26 ("sjednocení stylů"). -->
+                <Border Style="{StaticResource CardBorder}">
                     <VerticalStackLayout Spacing="8">
-                        <Label Text="Design &amp; Layout (jen Admin)" Style="{StaticResource SectionHeader}" Margin="0" />
-                        <Label Text="Testovací přepínač vizuálních směrů a rozložení. Ostatní role vždy vidí výchozí podobu aplikace." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
+                        <Label Text="Design a rozložení" Style="{StaticResource SectionHeader}" Margin="0" />
+                        <Label Text="Vlastní vizuální styl, hustota a rozložení Nástěnky/Nastavení — nastavuje se pro toto zařízení." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
 
                         <Label Text="Vizuální styl" Style="{StaticResource SectionHeader}" Margin="0,6,0,0" />
                         <Picker ItemsSource="{Binding AdminStylePresetChoices}" SelectedIndex="{Binding AdminStylePresetIndex}" />

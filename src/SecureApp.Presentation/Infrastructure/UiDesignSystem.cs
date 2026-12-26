@@ -6,10 +6,13 @@ using SecureApp.Domain.Enums;
 namespace SecureApp.Presentation.Infrastructure;
 
 /// <summary>
-/// Admin-only visual style, density, and layout switcher (2026-12-04).
-/// Non-Admin devices (and Admins using "Náhled jako role" to preview a lower role) always resolve
-/// to the baseline default look (Preset 0, Density 0, Classic layout) so regular users are
-/// completely unaffected while the Admin evaluates new visual directions and layouts.
+/// Visual style, density, and layout switcher (started Admin-only 2026-12-04; opened to every role
+/// 2026-12-26 — "sjednocení stylů": the same engine, with the same skeleton/structure per preset,
+/// is now available to everyone, each user keeping their own saved choice). <see cref="Apply"/>,
+/// <see cref="UseCockpitDashboard"/> and <see cref="UseDesktopSettingsSidebar"/> no longer look at
+/// the caller's role at all; the <see cref="Role"/> parameter they still take is unused scaffolding
+/// kept only so the three existing call sites (App.xaml.cs, NotificationsViewModel,
+/// SettingsViewModel.Community) did not all need a signature change for this.
 /// </summary>
 public static class UiDesignSystem
 {
@@ -95,8 +98,6 @@ public static class UiDesignSystem
     private static Role _lastEffectiveRole = Role.Modifier;
     private static (int Style, int Palette, int Density, bool Dark)? _appliedSignature;
 
-    public static bool IsAdminEligible(Role effectiveRole) => effectiveRole == Role.Admin;
-
     public static int GetSavedStylePreset() => Math.Clamp(Preferences.Default.Get(StylePresetPreferenceKey, 0), 0, StylePresetChoices.Count - 1);
     public static int GetSavedDensityPreset() => Math.Clamp(Preferences.Default.Get(DensityPresetPreferenceKey, 0), 0, DensityPresetChoices.Count - 1);
     public static int GetSavedDashboardLayout() => Math.Clamp(Preferences.Default.Get(DashboardLayoutPreferenceKey, 0), 0, DashboardLayoutChoices.Count - 1);
@@ -141,36 +142,31 @@ public static class UiDesignSystem
         SetSettingsLayout(0);
     }
 
-    /// <summary>Whether the Cockpit dashboard is shown — never for non-Admins or the default style.</summary>
+    /// <summary>Whether the Cockpit dashboard is shown — never for the default style, same for every role.</summary>
     public static bool UseCockpitDashboard(Role effectiveRole)
     {
         // "Výchozí" is always the original dashboard; A, B and D bring their own; only C follows the layout picker.
         var style = GetSavedStylePreset();
-        return IsAdminEligible(effectiveRole) && style != 0 && (style is 1 or 2 or 4 || GetSavedDashboardLayout() == 1);
+        return style != 0 && (style is 1 or 2 or 4 || GetSavedDashboardLayout() == 1);
     }
 
-    /// <summary>Effective settings PC sidebar layout (1 = Sidebar) — strictly false for non-Admins.</summary>
+    /// <summary>Effective settings PC sidebar layout (1 = Sidebar), same for every role.</summary>
     public static bool UseDesktopSettingsSidebar(Role effectiveRole)
-        => IsAdminEligible(effectiveRole)
-           && GetSavedSettingsLayout() == 1
+        => GetSavedSettingsLayout() == 1
            && Microsoft.Maui.Devices.DeviceInfo.Current.Idiom == Microsoft.Maui.Devices.DeviceIdiom.Desktop;
 
     /// <summary>Re-applies the active theme tokens using the last known effective role (e.g., on Light/Dark switch).</summary>
     public static void Refresh() => Apply(_lastEffectiveRole);
 
-    /// <summary>
-    /// Applies the saved visual preset + density if <paramref name="effectiveRole"/> is Admin;
-    /// otherwise forces baseline defaults so non-Admins and role-previews never see experimental styling.
-    /// </summary>
+    /// <summary>Applies the caller's own saved visual preset, palette and density — the same for every role.</summary>
     public static void Apply(Role effectiveRole)
     {
         _lastEffectiveRole = effectiveRole;
         if (Application.Current is not { } app) return;
 
-        var admin = IsAdminEligible(effectiveRole);
-        var styleIndex = admin ? GetSavedStylePreset() : 0;
-        var paletteIndex = admin ? GetSavedStylePalette(styleIndex) : 0;
-        var densityIndex = admin ? GetSavedDensityPreset() : 0;
+        var styleIndex = GetSavedStylePreset();
+        var paletteIndex = GetSavedStylePalette(styleIndex);
+        var densityIndex = GetSavedDensityPreset();
         var isDark = app.RequestedTheme == AppTheme.Dark;
 
         // Idempotence guard (perf): every key written below is bound via DynamicResource by the

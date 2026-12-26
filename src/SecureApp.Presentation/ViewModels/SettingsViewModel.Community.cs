@@ -330,9 +330,8 @@ public sealed partial class SettingsViewModel
         catch { return Colors.Transparent; }
     }
 
-    // --- Admin-only UI style, density & layout switcher (2026-12-04) ---------------------------
-    // Gated strictly on IsAdminEffective so regular roles (and role-previews of lower roles)
-    // always see the standard production UI.
+    // --- UI style, density & layout switcher (2026-12-04, opened to every role 2026-12-26) -----
+    // Each device keeps its own saved choice; nothing here depends on the device's role anymore.
 
     public IReadOnlyList<string> AdminStylePresetChoices { get; } = Infrastructure.UiDesignSystem.StylePresetChoices;
     public IReadOnlyList<string> AdminDensityPresetChoices { get; } = Infrastructure.UiDesignSystem.DensityPresetChoices;
