@@ -317,6 +317,49 @@ public sealed class HttpRelayAdminService : IRelayAdminService
         await SendDecisionAsync(request, ct);
     }
 
+    // --- Forgotten passwords (2026-12-20): the admin identifies the person by phone and dictates a one-time code.
+
+    public async Task<IReadOnlyList<SecureApp.Domain.ValueObjects.PasswordResetRequest>> GetPendingPasswordResetsAsync(Uri endpoint, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(endpoint);
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(ToHttpUri(endpoint), "admin/password-resets"));
+        await AddDeviceAuthAsync(request, ct);
+        using var response = await _httpClient.SendAsync(request, ct);
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+            throw new InvalidOperationException("Toto zařízení nemá roli Admin na relay serveru.");
+        response.EnsureSuccessStatusCode();
+        var items = await response.Content.ReadFromJsonAsync<List<PasswordResetSummary>>(HttpJsonOptions, ct) ?? [];
+        return items.Select(r => new SecureApp.Domain.ValueObjects.PasswordResetRequest(r.Id, r.Email, r.ProfileName, r.CreatedAtUtc, r.CodeIssued)).ToList();
+    }
+
+    public async Task<SecureApp.Domain.ValueObjects.PasswordResetCode> IssuePasswordResetCodeAsync(Uri endpoint, Guid requestId, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(endpoint);
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(ToHttpUri(endpoint), $"admin/password-resets/{requestId}/issue"));
+        await AddDeviceAuthAsync(request, ct);
+        using var response = await _httpClient.SendAsync(request, ct);
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+            throw new InvalidOperationException("Toto zařízení nemá roli Admin na relay serveru.");
+        if (response.StatusCode == HttpStatusCode.Conflict)
+            throw new InvalidOperationException("Žádost už neplatí (vypršela, byla zamítnuta nebo ji nahradila novější).");
+        response.EnsureSuccessStatusCode();
+        var code = await response.Content.ReadFromJsonAsync<PasswordResetCodeDto>(HttpJsonOptions, ct)
+            ?? throw new InvalidOperationException("Relay vrátil prázdnou odpověď.");
+        return new SecureApp.Domain.ValueObjects.PasswordResetCode(code.Code, code.ExpiresAtUtc);
+    }
+
+    public async Task RejectPasswordResetAsync(Uri endpoint, Guid requestId, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(endpoint);
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(ToHttpUri(endpoint), $"admin/password-resets/{requestId}/reject"));
+        await AddDeviceAuthAsync(request, ct);
+        await SendDecisionAsync(request, ct);
+    }
+
+    private sealed record PasswordResetSummary(Guid Id, string Email, string ProfileName, DateTimeOffset CreatedAtUtc, bool CodeIssued);
+
+    private sealed record PasswordResetCodeDto(string Code, DateTimeOffset ExpiresAtUtc);
+
     private async Task SendDecisionAsync(HttpRequestMessage request, CancellationToken ct)
     {
         using var response = await _httpClient.SendAsync(request, ct);

@@ -498,6 +498,7 @@ public sealed partial class SettingsViewModel
         try
         {
             _ = LoadAccessRequestsAsync(); // the "Žádosti o přístup" card above the members (2026-11-18)
+            _ = LoadPasswordResetsAsync(); // the "Zapomenutá hesla" card (2026-12-20)
             var managed = await _relayAdminService.GetManagedDevicesAsync(endpoint);
             var registered = await _relayAdminService.GetRegisteredDevicesAsync(endpoint);
             var registeredById = registered.ToDictionary(d => d.Id);

@@ -42,11 +42,154 @@ public sealed partial class ProfileLoginViewModel : ObservableObject
     public partial bool IsCheckingExistingAccount { get; set; }
 
     /// <summary>Drives the existing-profile picker's own visibility — this codebase's established "no converters" convention (a plain inverse bool property, same pattern as e.g. ContactsViewModel.HasNoResults) rather than an IsCreatingNewProfile-inverting converter.</summary>
-    public bool IsSelectingExistingProfile => !IsCreatingNewProfile && !IsLoggingInToExistingAccount;
+    public bool IsSelectingExistingProfile => !IsCreatingNewProfile && !IsLoggingInToExistingAccount && !IsResettingPassword;
 
     partial void OnIsCreatingNewProfileChanged(bool value) => OnPropertyChanged(nameof(IsSelectingExistingProfile));
 
     partial void OnIsLoggingInToExistingAccountChanged(bool value) => OnPropertyChanged(nameof(IsSelectingExistingProfile));
+
+    // --- Forgotten password (2026-12-20, user: "system na obnoveni hesla"; identity verified by an admin-issued one-time code).
+    // Step 1: the person asks (e-mail of the profile) — an admin sees it in Nastavení → Admin and dictates a code by phone.
+    // Step 2: code + new password. The code is consumed on the relay, the local password is replaced (it is only a local gate,
+    // nothing is encrypted with it) and the restarted profile re-encrypts the account backup under the new password.
+
+    [ObservableProperty]
+    public partial bool IsResettingPassword { get; set; }
+
+    /// <summary>Step 1 (asking) is shown until the request went out, then step 2 (entering the code).</summary>
+    [ObservableProperty]
+    public partial bool IsResetCodeStep { get; set; }
+
+    public bool IsResetRequestStep => IsResettingPassword && !IsResetCodeStep;
+
+    [ObservableProperty]
+    public partial string ResetEmailText { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string ResetCodeText { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string ResetNewPasswordText { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string ResetNewPasswordConfirmText { get; set; } = string.Empty;
+
+    [ObservableProperty]
+    public partial string? ResetInfoText { get; set; }
+
+    public bool HasResetInfo => !string.IsNullOrEmpty(ResetInfoText);
+
+    [ObservableProperty]
+    public partial bool IsResetBusy { get; set; }
+
+    private Guid _resetRequestId;
+
+    partial void OnIsResettingPasswordChanged(bool value)
+    {
+        OnPropertyChanged(nameof(IsSelectingExistingProfile));
+        OnPropertyChanged(nameof(IsResetRequestStep));
+    }
+
+    partial void OnIsResetCodeStepChanged(bool value) => OnPropertyChanged(nameof(IsResetRequestStep));
+
+    partial void OnResetInfoTextChanged(string? value) => OnPropertyChanged(nameof(HasResetInfo));
+
+    [RelayCommand]
+    private void ShowPasswordReset()
+    {
+        if (SelectedProfile is not { } profile)
+        {
+            ErrorText = "Nejprve vyberte svůj profil.";
+            return;
+        }
+        ResetEmailText = profile.Email ?? string.Empty;
+        ResetInfoText = null;
+        ErrorText = null;
+        IsResetCodeStep = false;
+        IsResettingPassword = true;
+    }
+
+    [RelayCommand]
+    private void CancelPasswordReset()
+    {
+        IsResettingPassword = false;
+        IsResetCodeStep = false;
+        ResetCodeText = string.Empty;
+        ResetNewPasswordText = string.Empty;
+        ResetNewPasswordConfirmText = string.Empty;
+        ResetInfoText = null;
+        ErrorText = null;
+        _resetRequestId = Guid.Empty;
+    }
+
+    [RelayCommand]
+    private async Task SendPasswordResetRequestAsync()
+    {
+        if (SelectedProfile is not { } profile) return;
+        var email = ResetEmailText.Trim();
+        if (!IsPlausibleEmail(email))
+        {
+            ErrorText = "Zadejte e-mail, se kterým jste se do SecureApp registrovali.";
+            return;
+        }
+
+        IsResetBusy = true;
+        ErrorText = null;
+        try
+        {
+            _resetRequestId = await Transport.PasswordResetClient.RequestAsync(email, profile.Name);
+            ResetInfoText = "Žádost je odeslaná. Zavolejte adminovi, ať v Nastavení → Admin vydá kód pro obnovu hesla, a kód sem opište. Kód platí 30 minut.";
+            IsResetCodeStep = true;
+        }
+        catch (Exception ex)
+        {
+            ErrorText = ex is InvalidOperationException ? ex.Message : $"Žádost se nepodařilo odeslat: {Transport.RelayHttp.DescribeException(ex)}";
+        }
+        finally
+        {
+            IsResetBusy = false;
+        }
+    }
+
+    /// <summary>Consumes the code on the relay, then sets the new password and restarts into the profile — never returns on success.</summary>
+    [RelayCommand]
+    private async Task CompletePasswordResetAsync()
+    {
+        if (SelectedProfile is not { } profile || _resetRequestId == Guid.Empty) return;
+        var email = ResetEmailText.Trim();
+        if (ResetCodeText.Trim().Length == 0)
+        {
+            ErrorText = "Zadejte kód, který vám nadiktoval admin.";
+            return;
+        }
+        if (ResetNewPasswordText.Length < Identity.AccountBackupState.MinimumPasswordLength)
+        {
+            ErrorText = $"Nové heslo musí mít alespoň {Identity.AccountBackupState.MinimumPasswordLength} znaků.";
+            return;
+        }
+        if (ResetNewPasswordText != ResetNewPasswordConfirmText)
+        {
+            ErrorText = "Hesla se neshodují.";
+            return;
+        }
+
+        IsResetBusy = true;
+        ErrorText = null;
+        try
+        {
+            await Transport.PasswordResetClient.VerifyAsync(_resetRequestId, ResetCodeText);
+            var updated = ProfileRegistry.SetPassword(profile, ResetNewPasswordText, email);
+            ActiveProfile.SetActiveAndRestart(updated, (email, ResetNewPasswordText, RestoreExisting: false), passwordReset: true);
+        }
+        catch (Exception ex)
+        {
+            ErrorText = ex is InvalidOperationException ? ex.Message : $"Obnova hesla se nezdařila: {Transport.RelayHttp.DescribeException(ex)}";
+        }
+        finally
+        {
+            IsResetBusy = false;
+        }
+    }
 
     [RelayCommand]
     private void ShowExistingAccountLogin()

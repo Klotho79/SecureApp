@@ -96,11 +96,11 @@ public static class ActiveProfile
     }
 
     /// <summary>Writes the chosen profile's pointer and relaunches the exe as a fresh process — see this class' own remarks on why a live hot-swap isn't attempted. Never returns (the caller's own process exits).</summary>
-    public static void SetActiveAndRestart(ProfileRegistry.Profile profile, (string Email, string Passphrase, bool RestoreExisting)? pendingAccountLogin = null, string? inviteToken = null)
+    public static void SetActiveAndRestart(ProfileRegistry.Profile profile, (string Email, string Passphrase, bool RestoreExisting)? pendingAccountLogin = null, string? inviteToken = null, bool passwordReset = false)
     {
         Directory.CreateDirectory(BaseDirectory);
         File.WriteAllText(PointerPath, profile.FolderName);
-        Restart(pendingAccountLogin, inviteToken);
+        Restart(pendingAccountLogin, inviteToken, passwordReset);
     }
 
     /// <summary>
@@ -125,7 +125,7 @@ public static class ActiveProfile
         Restart();
     }
 
-    private static void Restart((string Email, string Passphrase, bool RestoreExisting)? pendingAccountLogin = null, string? inviteToken = null)
+    private static void Restart((string Email, string Passphrase, bool RestoreExisting)? pendingAccountLogin = null, string? inviteToken = null, bool passwordReset = false)
     {
         var exePath = Environment.ProcessPath;
         if (!string.IsNullOrEmpty(exePath))
@@ -135,7 +135,8 @@ public static class ActiveProfile
             {
                 startInfo.Environment[PendingLoginEmailVariable] = login.Email;
                 startInfo.Environment[PendingLoginPassphraseVariable] = login.Passphrase;
-                startInfo.Environment[PendingLoginModeVariable] = login.RestoreExisting ? "restore" : "register";
+                // "reset" (2026-12-20): the person forgot the password and chose a new one — re-encrypt the account backup under it, nothing else.
+                startInfo.Environment[PendingLoginModeVariable] = passwordReset ? "reset" : login.RestoreExisting ? "restore" : "register";
                 if (!string.IsNullOrWhiteSpace(inviteToken))
                     startInfo.Environment[PendingLoginInviteVariable] = inviteToken;
             }

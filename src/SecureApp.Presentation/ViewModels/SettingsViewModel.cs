@@ -476,7 +476,10 @@ public sealed partial class SettingsViewModel : ObservableObject
 
         HasSharedLibraryKey = await _sharedLibraryService.HasSharedKeyAsync();
         if (IsAdmin)
+        {
             _ = LoadAccessRequestsAsync(); // the "Žádosti o přístup" card (2026-11-18)
+            _ = LoadPasswordResetsAsync(); // the "Zapomenutá hesla" card (2026-12-20)
+        }
 
         // Diagnostic log auto-loads here since it needs no admin secret — LoadDiagnosticLogAsync
         // already catches its own failures into DiagnosticLogErrorMessage rather than throwing, so

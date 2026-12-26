@@ -30,8 +30,29 @@
 
                 <Entry Placeholder="Heslo" IsPassword="True" Text="{Binding PasswordText}" IsVisible="{Binding HasProfiles}" />
                 <Button Text="Přihlásit se" Command="{Binding LogInCommand}" IsVisible="{Binding HasProfiles}" />
+                <Button Text="Zapomenuté heslo" Style="{StaticResource SecondaryButton}" Command="{Binding ShowPasswordResetCommand}" IsVisible="{Binding HasProfiles}" />
                 <Button Text="Přihlásit se existujícím účtem (z jiného zařízení)" Command="{Binding ShowExistingAccountLoginCommand}" />
                 <Button Text="+ Nový profil" Style="{StaticResource SecondaryButton}" Command="{Binding ShowCreateNewProfileCommand}" />
+            </VerticalStackLayout>
+
+            <!-- Forgotten password (2026-12-20): ask -> an admin dictates a one-time code -> code + new password. -->
+            <VerticalStackLayout Spacing="10" IsVisible="{Binding IsResettingPassword}">
+                <Label Text="Obnova hesla" Style="{StaticResource SectionHeader}" />
+                <VerticalStackLayout Spacing="10" IsVisible="{Binding IsResetRequestStep}">
+                    <Label Text="Admin vám vydá jednorázový kód, který vám nadiktuje. Zadejte e-mail, se kterým jste se do SecureApp registrovali." FontSize="10.5" TextColor="Gray" />
+                    <Entry Placeholder="E-mail" Keyboard="Email" Text="{Binding ResetEmailText}" />
+                    <Button Text="Odeslat žádost adminovi" Command="{Binding SendPasswordResetRequestCommand}" />
+                </VerticalStackLayout>
+                <VerticalStackLayout Spacing="10" IsVisible="{Binding IsResetCodeStep}">
+                    <Label Text="{Binding ResetInfoText}" IsVisible="{Binding HasResetInfo}" FontSize="10.5" TextColor="{DynamicResource ThemeAccentStrong}" />
+                    <Entry Placeholder="Kód od admina (8 číslic)" Keyboard="Numeric" Text="{Binding ResetCodeText}" />
+                    <Entry Placeholder="Nové heslo (min. 8 znaků)" IsPassword="True" Text="{Binding ResetNewPasswordText}" />
+                    <Entry Placeholder="Nové heslo znovu" IsPassword="True" Text="{Binding ResetNewPasswordConfirmText}" />
+                    <Label Text="Nové heslo platí pro přihlášení na tomhle PC i pro přihlášení do účtu na jiném zařízení. Chaty ani data se neztratí." FontSize="10.5" TextColor="Gray" />
+                    <Button Text="Nastavit nové heslo a přihlásit se" Command="{Binding CompletePasswordResetCommand}" />
+                </VerticalStackLayout>
+                <ActivityIndicator IsRunning="{Binding IsResetBusy}" IsVisible="{Binding IsResetBusy}" />
+                <Button Text="Zpět" Style="{StaticResource SecondaryButton}" Command="{Binding CancelPasswordResetCommand}" />
             </VerticalStackLayout>
 
             <!-- Log in with an account that already exists on the relay (2026-11-21): e-mail + the password

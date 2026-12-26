@@ -196,6 +196,22 @@ public static class NotificationPublisher
         return TryAddAsync(notificationRepository, notification, nativeNotificationService, ct);
     }
 
+    /// <summary>A member forgot their password and waits for a one-time code (2026-12-20) — only the admin's device raises this (<c>App.SyncPasswordResetsAsync</c>).</summary>
+    public static Task PublishPasswordResetRequestAsync(
+        INotificationRepository notificationRepository,
+        string profileName,
+        string email,
+        INativeNotificationService? nativeNotificationService = null,
+        CancellationToken ct = default)
+    {
+        var notification = new Notification(
+            title: "Zapomenuté heslo",
+            body: $"{profileName} ({email}) žádá o obnovu hesla — zavolejte mu a vydejte kód v Nastavení → Admin → Členové.",
+            category: NotificationCategory.System,
+            priority: NotificationPriority.Normal);
+        return TryAddAsync(notificationRepository, notification, nativeNotificationService, ct);
+    }
+
     /// <summary>A notice-board message from an Admin/Modifier (2026-09-24) — surfaced on the Nástěnka like everything else. Important priority: a board post is a deliberate broadcast to the whole team and is meant to stand out, unlike routine System notifications.</summary>
     public static Task PublishBoardMessageAsync(
         INotificationRepository notificationRepository,

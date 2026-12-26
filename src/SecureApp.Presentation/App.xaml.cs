@@ -407,7 +407,9 @@ public partial class App : Application
 	{
 		var email = Environment.GetEnvironmentVariable(Profiles.ActiveProfile.PendingLoginEmailVariable);
 		var passphrase = Environment.GetEnvironmentVariable(Profiles.ActiveProfile.PendingLoginPassphraseVariable);
-		var restoreExisting = Environment.GetEnvironmentVariable(Profiles.ActiveProfile.PendingLoginModeVariable) == "restore";
+		var pendingMode = Environment.GetEnvironmentVariable(Profiles.ActiveProfile.PendingLoginModeVariable);
+		var restoreExisting = pendingMode == "restore";
+		var resetPassword = pendingMode == "reset";
 		var inviteToken = Environment.GetEnvironmentVariable(Profiles.ActiveProfile.PendingLoginInviteVariable);
 		Environment.SetEnvironmentVariable(Profiles.ActiveProfile.PendingLoginEmailVariable, null);
 		Environment.SetEnvironmentVariable(Profiles.ActiveProfile.PendingLoginPassphraseVariable, null);
@@ -421,6 +423,25 @@ public partial class App : Application
 			if (services is null) return;
 			using var scope = services.CreateScope();
 			var vault = scope.ServiceProvider.GetRequiredService<ISecureVaultKeyStore>();
+
+			// Forgotten password, reset with an admin's one-time code (2026-12-20): this profile's own vault still holds the
+			// identity, so the account backup is simply re-encrypted under the NEW password (the relay keys it by e-mail +
+			// password). The password also waits in the vault as "pending", so if the upload fails now (offline) the
+			// automatic backup pass (EnsureAccountBackupAsync) repeats it — a successful upload clears that again.
+			if (resetPassword)
+			{
+				await Identity.AccountBackupState.SetPendingPassphraseAsync(vault, passphrase);
+				try
+				{
+					await scope.ServiceProvider.GetRequiredService<IIdentityBackupService>().BackupToRelayAsync(email, passphrase);
+					AppLog.Event("account.password-reset.backup-ok");
+				}
+				catch (Exception ex)
+				{
+					AppLog.Warning(nameof(CompletePendingAccountLoginAsync), "re-encrypting the account backup after a password reset failed — retried automatically", ex);
+				}
+				return;
+			}
 
 			// A brand-new account: nothing to restore — just remember the password until the device is registered,
 			// then EnsureAccountBackupAsync uploads the encrypted backup by itself (the user never "backs up").
@@ -533,6 +554,8 @@ public partial class App : Application
 								await SyncAdminAlertsAsync(services);
 							if (SweepStepDue(nameof(SyncAccessRequestsAsync), TimeSpan.FromMinutes(5), justReconnected))
 								await SyncAccessRequestsAsync(services);
+							if (SweepStepDue(nameof(SyncPasswordResetsAsync), TimeSpan.FromMinutes(5), justReconnected))
+								await SyncPasswordResetsAsync(services);
 							// A change made only on Opicentrum has no push: a manager's device looks for it, so the app does not offer a day already taken there.
 							if (SweepStepDue(nameof(Duty.DutyCalendarService), TimeSpan.FromMinutes(10), justReconnected))
 								services.GetService<Duty.DutyCalendarService>()?.RequestOpicentrumSync();
@@ -1591,6 +1614,35 @@ public partial class App : Application
 		catch (Exception ex)
 		{
 			AppLog.Warning(nameof(SyncAccessRequestsAsync), "checking access requests failed", ex);
+		}
+	}
+
+	private const string PasswordResetsNotifiedPreferenceKey = "password_resets_notified";
+
+	/// <summary>Admin only (2026-12-20): a member's "forgotten password" request reaches the admin as a notification, once per request.</summary>
+	private static async Task SyncPasswordResetsAsync(IServiceProvider services)
+	{
+		try
+		{
+			using var scope = services.CreateScope();
+			var currentUser = scope.ServiceProvider.GetRequiredService<ICurrentUserService>();
+			await currentUser.InitializeAsync();
+			if (currentUser.Current.Role != Role.Admin) return;
+			if ((await scope.ServiceProvider.GetRequiredService<ITransportSettingsRepository>().GetAsync())?.EndpointUri is not { } endpoint) return;
+
+			var pending = await scope.ServiceProvider.GetRequiredService<IRelayAdminService>().GetPendingPasswordResetsAsync(endpoint);
+			var prefs = Microsoft.Maui.Storage.Preferences.Default;
+			var notified = prefs.Get(PasswordResetsNotifiedPreferenceKey, string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
+			var notifications = scope.ServiceProvider.GetRequiredService<INotificationRepository>();
+			var native = services.GetService<INativeNotificationService>();
+			foreach (var request in pending.Where(r => !r.CodeIssued && !notified.Contains(r.Id.ToString("N"))))
+				await NotificationPublisher.PublishPasswordResetRequestAsync(notifications, request.ProfileName, request.Email, native);
+
+			prefs.Set(PasswordResetsNotifiedPreferenceKey, string.Join(',', pending.Select(r => r.Id.ToString("N"))));
+		}
+		catch (Exception ex)
+		{
+			AppLog.Warning(nameof(SyncPasswordResetsAsync), "checking password reset requests failed", ex);
 		}
 	}
 

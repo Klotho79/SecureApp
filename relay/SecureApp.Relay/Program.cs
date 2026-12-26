@@ -923,6 +923,62 @@ app.MapGet("/chat-history/{lookupId}", (string lookupId, RelayDatabase db) =>
     return blob is null ? Results.NotFound() : Results.File(blob, "application/octet-stream");
 });
 
+// --- Forgotten password (2026-12-20). Public like /activation/request (the person has no credentials on a login page), so
+// the same app-build gate applies to callers from the internet. The request endpoint answers identically for an unknown
+// e-mail or a throttled caller, so it cannot be used to discover members.
+bool PasswordResetCallerAllowed(HttpContext http, string? providedSecret)
+{
+    if (string.IsNullOrEmpty(appBuildSecret) || IsTrustedCaller(http)) return true;
+    var providedBytes = Encoding.UTF8.GetBytes(providedSecret ?? string.Empty);
+    var expectedBytes = Encoding.UTF8.GetBytes(appBuildSecret);
+    return providedBytes.Length == expectedBytes.Length && CryptographicOperations.FixedTimeEquals(providedBytes, expectedBytes);
+}
+
+app.MapPost("/password-reset/request", (PasswordResetRequestBody body, HttpContext http, RelayDatabase db) =>
+{
+    if (!PasswordResetCallerAllowed(http, body.AppBuildSecret)) return Results.Unauthorized();
+    if (string.IsNullOrWhiteSpace(body.Email) || string.IsNullOrWhiteSpace(body.ProfileName))
+        return Results.BadRequest("Email and ProfileName are required.");
+
+    var id = db.CreatePasswordResetRequest(body.Email, body.ProfileName);
+    return Results.Ok(new PasswordResetRequestResponse(id ?? Guid.NewGuid()));
+});
+
+app.MapPost("/password-reset/verify", (PasswordResetVerifyBody body, HttpContext http, RelayDatabase db) =>
+{
+    if (!PasswordResetCallerAllowed(http, body.AppBuildSecret)) return Results.Unauthorized();
+    return db.VerifyPasswordResetCode(body.RequestId, body.Code ?? string.Empty) switch
+    {
+        RelayDatabase.PasswordResetVerifyResult.Ok => Results.Ok(),
+        RelayDatabase.PasswordResetVerifyResult.Wrong => Results.Json(new { reason = "wrong" }, statusCode: StatusCodes.Status403Forbidden),
+        RelayDatabase.PasswordResetVerifyResult.Locked => Results.Json(new { reason = "locked" }, statusCode: StatusCodes.Status429TooManyRequests),
+        _ => Results.Json(new { reason = "expired" }, statusCode: StatusCodes.Status410Gone),
+    };
+});
+
+app.MapGet("/admin/password-resets", (HttpRequest request, RelayDatabase db) =>
+{
+    if (!IsAdminAuthorizedOrAdminDevice(request, adminSecret, db))
+        return Results.Unauthorized();
+    return Results.Ok(db.GetOpenPasswordResets().Select(r => new PasswordResetSummary(r.Id, r.Email, r.ProfileName, r.CreatedAtUtc, r.CodeIssued)).ToList());
+});
+
+app.MapPost("/admin/password-resets/{id:guid}/issue", (Guid id, HttpRequest request, RelayDatabase db) =>
+{
+    if (!IsAdminAuthorizedOrAdminDevice(request, adminSecret, db))
+        return Results.Unauthorized();
+    return db.IssuePasswordResetCode(id) is { } issued
+        ? Results.Ok(new PasswordResetCodeResponse(issued.Code, issued.ExpiresAtUtc))
+        : Results.Conflict("This request no longer exists or is no longer open.");
+});
+
+app.MapPost("/admin/password-resets/{id:guid}/reject", (Guid id, HttpRequest request, RelayDatabase db) =>
+{
+    if (!IsAdminAuthorizedOrAdminDevice(request, adminSecret, db))
+        return Results.Unauthorized();
+    return db.RejectPasswordReset(id) ? Results.Ok() : Results.Conflict("This request no longer exists or is no longer open.");
+});
+
 app.MapPost("/admin/activation-requests/{id:guid}/reject",(Guid id, HttpRequest request, RelayDatabase db) =>
 {
     if (!IsAdminAuthorizedOrAdminDevice(request, adminSecret, db))

@@ -67,6 +67,14 @@ public sealed record ActivationStatusResponse(string Status, Guid? DeviceId, str
 /// <summary>One row in the admin's pending-activations list — deliberately carries no secret, only what the admin needs to decide whether to approve.</summary>
 public sealed record ActivationRequestSummary(Guid Id, string DisplayName, string Email, string KeyFingerprint, DateTimeOffset CreatedAtUtc);
 
+// --- Forgotten password (2026-12-20) — see RelayDatabase's password_reset_requests remarks. The person asks from the PC login
+// page (no credentials exist there), an admin sees the request, gives a one-time code by phone, the person types it in.
+public sealed record PasswordResetRequestBody(string Email, string ProfileName, string? AppBuildSecret = null);
+public sealed record PasswordResetRequestResponse(Guid RequestId);
+public sealed record PasswordResetVerifyBody(Guid RequestId, string Code, string? AppBuildSecret = null);
+public sealed record PasswordResetSummary(Guid Id, string Email, string ProfileName, DateTimeOffset CreatedAtUtc, bool CodeIssued);
+public sealed record PasswordResetCodeResponse(string Code, DateTimeOffset ExpiresAtUtc);
+
 // --- Device management (2.1, 2026-09-17) — lets an admin see every registered device's staleness
 // and pending-outbox depth, and deregister a dead one, instead of only discovering a ghost identity
 // mid-incident (SSH + manual SQLite queries, see RelayDatabase.GetAllDevicesWithStatus's own remarks).

@@ -91,4 +91,12 @@ public interface IRelayAdminService
     Task ApproveAccessRequestAsync(Uri endpoint, Guid requestId, Enums.Role role, CancellationToken ct = default);
 
     Task RejectAccessRequestAsync(Uri endpoint, Guid requestId, CancellationToken ct = default);
+
+    /// <summary>Members who forgot their password and wait for a one-time code (2026-12-20) — from the admin's own device.</summary>
+    Task<IReadOnlyList<ValueObjects.PasswordResetRequest>> GetPendingPasswordResetsAsync(Uri endpoint, CancellationToken ct = default);
+
+    /// <summary>Issues a new 8-digit one-time code (30 min, 5 tries) for the request; the admin dictates it to the person.</summary>
+    Task<ValueObjects.PasswordResetCode> IssuePasswordResetCodeAsync(Uri endpoint, Guid requestId, CancellationToken ct = default);
+
+    Task RejectPasswordResetAsync(Uri endpoint, Guid requestId, CancellationToken ct = default);
 }

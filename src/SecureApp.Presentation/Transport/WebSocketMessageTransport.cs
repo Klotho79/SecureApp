@@ -719,5 +719,5 @@ public sealed class WebSocketMessageTransport : IMessageTransport, IAsyncDisposa
     /// confidential secret (it ships inside the public APK/zip, anyone can extract it), just a floor. A
     /// relay that never sets the matching env var ignores this value entirely.
     /// </summary>
-    private const string AppBuildSecret = "SA-build-7Qk2mZx9Lp4Rw8Vn3Jc6Ht1Fy5Db0Ge";
+    internal const string AppBuildSecret = "SA-build-7Qk2mZx9Lp4Rw8Vn3Jc6Ht1Fy5Db0Ge";
 }

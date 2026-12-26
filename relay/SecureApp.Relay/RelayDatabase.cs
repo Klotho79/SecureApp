@@ -781,6 +781,21 @@ public sealed partial class RelayDatabase
         // proof of knowing that account's password — see IsIdentityBackupOwnedBy and POST /activation/request.
         if (!ColumnExists(connection, "identity_backups", "owner_email"))
             Execute(connection, "ALTER TABLE identity_backups ADD COLUMN owner_email TEXT NULL");
+        // 2026-12-20 (user: "system na obnoveni hesla", identity checked by an admin-issued one-time code): a forgotten PC
+        // profile / account password. status: Pending (waits for an admin) -> Issued (code given, 30 min, 5 tries) -> Used;
+        // or Rejected / Expired / Locked / Superseded (a newer request of the same e-mail). Only the code's hash is stored.
+        Execute(connection, """
+            CREATE TABLE IF NOT EXISTS password_reset_requests (
+                id               TEXT PRIMARY KEY NOT NULL,
+                email            TEXT NOT NULL,
+                profile_name     TEXT NOT NULL,
+                status           TEXT NOT NULL,
+                code_hash        TEXT NULL,
+                attempts         INTEGER NOT NULL DEFAULT 0,
+                created_at_utc   TEXT NOT NULL,
+                expires_at_utc   TEXT NULL
+            )
+            """);
         // 2026-11-22 (Verze B): the sealed history of a person's encrypted chats. The relay only ever holds an opaque blob
         // (AES-GCM under an Argon2id key derived from e-mail + account password on the device) plus the one before it, kept
         // so a bad upload can never destroy the only good copy.
@@ -3113,6 +3128,136 @@ public sealed partial class RelayDatabase
         command.Parameters.AddWithValue("@now", Format(DateTimeOffset.UtcNow));
         command.Parameters.AddWithValue("@id", id.ToString());
         return command.ExecuteNonQuery() > 0;
+    }
+
+    // --- Password reset (2026-12-20) — see the password_reset_requests table remarks.
+
+    public static readonly TimeSpan PasswordResetCodeLifetime = TimeSpan.FromMinutes(30);
+    public const int PasswordResetMaxAttempts = 5;
+    private static readonly TimeSpan PasswordResetOpenLifetime = TimeSpan.FromHours(24);
+
+    public sealed record PasswordResetRecord(Guid Id, string Email, string ProfileName, DateTimeOffset CreatedAtUtc, bool CodeIssued);
+
+    public enum PasswordResetVerifyResult { Ok, Wrong, Locked, ExpiredOrUnknown }
+
+    private static string HashPasswordResetCode(Guid id, string code)
+        => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{id:N}:{code.Trim()}")));
+
+    /// <summary>
+    /// Opens a request for a KNOWN member e-mail and supersedes that e-mail's earlier open ones. Returns null (nothing stored)
+    /// for an unknown e-mail or when the caller asked too often — the endpoint answers the same either way, so it cannot
+    /// be used to find out who is a member.
+    /// </summary>
+    public Guid? CreatePasswordResetRequest(string email, string profileName)
+    {
+        var normalized = email.Trim().ToLowerInvariant();
+        if (normalized.Length == 0 || !HasApprovedDeviceForEmail(normalized)) return null;
+
+        using var connection = OpenConnection();
+        using (var count = connection.CreateCommand())
+        {
+            count.CommandText = "SELECT COUNT(*) FROM password_reset_requests WHERE email = @email AND created_at_utc > @since";
+            count.Parameters.AddWithValue("@email", normalized);
+            count.Parameters.AddWithValue("@since", Format(DateTimeOffset.UtcNow.AddHours(-1)));
+            if (Convert.ToInt32(count.ExecuteScalar(), CultureInfo.InvariantCulture) >= 3) return null;
+        }
+
+        Execute(connection, "UPDATE password_reset_requests SET status = 'Superseded' WHERE email = @email AND status IN ('Pending', 'Issued')", ("@email", normalized));
+        var id = Guid.NewGuid();
+        Execute(connection,
+            "INSERT INTO password_reset_requests (id, email, profile_name, status, created_at_utc) VALUES (@id, @email, @name, 'Pending', @now)",
+            ("@id", id.ToString()), ("@email", normalized), ("@name", profileName.Trim()), ("@now", Format(DateTimeOffset.UtcNow)));
+        return id;
+    }
+
+    /// <summary>Requests an admin can still act on: Pending, or Issued (a code can be given again), created in the last 24 h.</summary>
+    public IReadOnlyList<PasswordResetRecord> GetOpenPasswordResets()
+    {
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, email, profile_name, status, created_at_utc FROM password_reset_requests
+            WHERE status IN ('Pending', 'Issued') AND created_at_utc > @since ORDER BY created_at_utc
+            """;
+        command.Parameters.AddWithValue("@since", Format(DateTimeOffset.UtcNow - PasswordResetOpenLifetime));
+        var result = new List<PasswordResetRecord>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            result.Add(new PasswordResetRecord(
+                Guid.Parse((string)reader["id"]),
+                (string)reader["email"],
+                (string)reader["profile_name"],
+                DateTimeOffset.Parse((string)reader["created_at_utc"], CultureInfo.InvariantCulture),
+                string.Equals((string)reader["status"], "Issued", StringComparison.Ordinal)));
+        }
+        return result;
+    }
+
+    /// <summary>Mints a fresh 8-digit code for an open request (the previous one stops working) and returns it once; null when the request is no longer open.</summary>
+    public (string Code, DateTimeOffset ExpiresAtUtc)? IssuePasswordResetCode(Guid id)
+    {
+        var code = RandomNumberGenerator.GetInt32(0, 100_000_000).ToString("D8", CultureInfo.InvariantCulture);
+        var expires = DateTimeOffset.UtcNow + PasswordResetCodeLifetime;
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            UPDATE password_reset_requests SET status = 'Issued', code_hash = @hash, attempts = 0, expires_at_utc = @expires
+            WHERE id = @id AND status IN ('Pending', 'Issued') AND created_at_utc > @since
+            """;
+        command.Parameters.AddWithValue("@hash", HashPasswordResetCode(id, code));
+        command.Parameters.AddWithValue("@expires", Format(expires));
+        command.Parameters.AddWithValue("@id", id.ToString());
+        command.Parameters.AddWithValue("@since", Format(DateTimeOffset.UtcNow - PasswordResetOpenLifetime));
+        return command.ExecuteNonQuery() > 0 ? (code, expires) : null;
+    }
+
+    public bool RejectPasswordReset(Guid id)
+    {
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE password_reset_requests SET status = 'Rejected', code_hash = NULL WHERE id = @id AND status IN ('Pending', 'Issued')";
+        command.Parameters.AddWithValue("@id", id.ToString());
+        return command.ExecuteNonQuery() > 0;
+    }
+
+    /// <summary>Checks the code the admin dictated. A right code is consumed (single use); five wrong ones lock the request.</summary>
+    public PasswordResetVerifyResult VerifyPasswordResetCode(Guid id, string code)
+    {
+        using var connection = OpenConnection();
+        string? hash;
+        int attempts;
+        DateTimeOffset? expires;
+        using (var select = connection.CreateCommand())
+        {
+            select.CommandText = "SELECT code_hash, attempts, expires_at_utc FROM password_reset_requests WHERE id = @id AND status = 'Issued'";
+            select.Parameters.AddWithValue("@id", id.ToString());
+            using var reader = select.ExecuteReader();
+            if (!reader.Read()) return PasswordResetVerifyResult.ExpiredOrUnknown;
+            hash = reader["code_hash"] as string;
+            attempts = Convert.ToInt32(reader["attempts"], CultureInfo.InvariantCulture);
+            expires = reader["expires_at_utc"] is string text ? DateTimeOffset.Parse(text, CultureInfo.InvariantCulture) : null;
+        }
+
+        if (hash is null || expires is null || expires < DateTimeOffset.UtcNow)
+        {
+            Execute(connection, "UPDATE password_reset_requests SET status = 'Expired', code_hash = NULL WHERE id = @id", ("@id", id.ToString()));
+            return PasswordResetVerifyResult.ExpiredOrUnknown;
+        }
+        if (attempts >= PasswordResetMaxAttempts) return PasswordResetVerifyResult.Locked;
+
+        var provided = Encoding.UTF8.GetBytes(HashPasswordResetCode(id, code ?? string.Empty));
+        if (CryptographicOperations.FixedTimeEquals(provided, Encoding.UTF8.GetBytes(hash)))
+        {
+            Execute(connection, "UPDATE password_reset_requests SET status = 'Used', code_hash = NULL WHERE id = @id", ("@id", id.ToString()));
+            return PasswordResetVerifyResult.Ok;
+        }
+
+        var failed = attempts + 1;
+        Execute(connection,
+            "UPDATE password_reset_requests SET attempts = @attempts, status = CASE WHEN @attempts >= @max THEN 'Locked' ELSE status END, code_hash = CASE WHEN @attempts >= @max THEN NULL ELSE code_hash END WHERE id = @id",
+            ("@attempts", failed), ("@max", PasswordResetMaxAttempts), ("@id", id.ToString()));
+        return failed >= PasswordResetMaxAttempts ? PasswordResetVerifyResult.Locked : PasswordResetVerifyResult.Wrong;
     }
 
     private static ActivationRequestRecord ReadActivationRequestRecord(SqliteDataReader reader) => new(

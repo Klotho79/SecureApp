@@ -955,6 +955,41 @@
                     </VerticalStackLayout>
                 </Border>
 
+                <!-- Zapomenutá hesla (2026-12-20) — admin vydá jednorázový kód a nadiktuje ho; see SettingsViewModel.PasswordResets. -->
+                <Border Style="{StaticResource CardBorder}">
+                    <VerticalStackLayout Spacing="8">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <Label Grid.Column="0" Text="{Binding PasswordResets.Count, StringFormat='Zapomenutá hesla ({0})'}" Style="{StaticResource SectionHeader}" Margin="0" VerticalOptions="Center" />
+                            <Button Grid.Column="1" Text="⟳" Style="{StaticResource SecondaryButton}" Padding="10,2" MinimumHeightRequest="30" Command="{Binding LoadPasswordResetsCommand}" />
+                        </Grid>
+                        <Label Text="Nikdo nežádá o obnovu hesla." IsVisible="{Binding HasNoPasswordResets}" FontSize="9.5" TextColor="Gray" />
+                        <Label Text="Nejdřív člověka zavolejte zpátky a ověřte, že je to opravdu on. Potom vydejte kód a nadiktujte mu ho — platí 30 minut a nejde použít dvakrát." IsVisible="{Binding HasPasswordResets}" FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
+                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding PasswordResets}" Spacing="8">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="vm:PasswordResetItem">
+                                    <Border Style="{StaticResource CardBorder}" Margin="0" BackgroundColor="{DynamicResource ThemeSurfaceAlt}">
+                                        <VerticalStackLayout Spacing="6">
+                                            <Label Text="{Binding ProfileName}" FontSize="11" FontAttributes="Bold" />
+                                            <Label Text="{Binding Email, StringFormat='✉ {0}'}" FontSize="10" />
+                                            <Label Text="{Binding CreatedText}" FontSize="9" TextColor="Gray" />
+                                            <Label Text="{Binding CodeText}" IsVisible="{Binding HasCode}" FontSize="22" FontAttributes="Bold" HorizontalTextAlignment="Center" />
+                                            <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                                                <Button Grid.Column="0" Text="Vydat kód"
+                                                        Command="{Binding Source={RelativeSource AncestorType={x:Type vm:SettingsViewModel}}, Path=IssuePasswordResetCodeCommand}"
+                                                        CommandParameter="{Binding .}" />
+                                                <Button Grid.Column="1" Text="✕ Zamítnout" Style="{StaticResource SecondaryButton}"
+                                                        Command="{Binding Source={RelativeSource AncestorType={x:Type vm:SettingsViewModel}}, Path=RejectPasswordResetCommand}"
+                                                        CommandParameter="{Binding .}" />
+                                            </Grid>
+                                        </VerticalStackLayout>
+                                    </Border>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </VerticalStackLayout>
+                        <Label Text="{Binding PasswordResetsStatusText}" IsVisible="{Binding HasPasswordResetsStatus}" FontSize="9.5" LineBreakMode="WordWrap" />
+                    </VerticalStackLayout>
+                </Border>
+
                 <!-- Členové (2026-10-17: sloučeno s dřívější samostatnou záložkou "Zařízení", user's
                      own ask) — vyberte člena z rolovacího menu, uvidíte jeho sdílený e-mail jednou
                      nahoře a VŠECHNA jeho zařízení pod tím, každé s rolí/viditelností záložek i se

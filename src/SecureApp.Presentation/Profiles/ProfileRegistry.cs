@@ -99,6 +99,29 @@ public static class ProfileRegistry
         }
     }
 
+    /// <summary>
+    /// 2026-12-20 (forgotten-password reset, admin-issued one-time code): replaces the profile's local password. The password is only a local
+    /// access gate (see this class' remarks) — nothing is encrypted with it — so this loses no data. <paramref name="email"/> is stored when the
+    /// profile has none yet (profiles created before registration asked for one), since the reset is tied to it.
+    /// </summary>
+    public static Profile SetPassword(Profile profile, string newPassword, string? email = null)
+    {
+        var all = LoadAll().ToList();
+        var index = all.FindIndex(p => string.Equals(p.FolderName, profile.FolderName, StringComparison.OrdinalIgnoreCase));
+        if (index < 0) throw new InvalidOperationException("Profil už na tomhle PC neexistuje.");
+
+        var salt = RandomNumberGenerator.GetBytes(SaltLengthBytes);
+        var updated = all[index] with
+        {
+            PasswordHash = Convert.ToHexStringLower(DeriveHash(newPassword, salt)),
+            PasswordSalt = Convert.ToHexStringLower(salt),
+            Email = string.IsNullOrWhiteSpace(all[index].Email) ? email?.Trim() : all[index].Email,
+        };
+        all[index] = updated;
+        Save(all);
+        return updated;
+    }
+
     private static byte[] DeriveHash(string password, byte[] salt)
         => Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(password), salt, Pbkdf2Iterations, HashAlgorithmName.SHA256, DerivedKeyLengthBytes);
 
