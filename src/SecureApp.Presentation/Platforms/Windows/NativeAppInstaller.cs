@@ -23,6 +23,38 @@ namespace SecureApp.Presentation.Infrastructure;
 /// </remarks>
 public sealed class NativeAppInstaller : INativeAppInstaller
 {
+    private static string UpdateLogDirectory => Profiles.ActiveProfile.BaseDirectory;
+    private static string UpdateLogPath => Path.Combine(UpdateLogDirectory, "update.log");
+    private static string UpdateFailedPath => Path.Combine(UpdateLogDirectory, "update-failed.txt");
+
+    /// <summary>
+    /// Called once per start: if the previous update helper could not copy the new files, reports it (relay diagnostics) and
+    /// clears the marker; otherwise just notes that an update ran. Best-effort, never throws.
+    /// </summary>
+    public static void ReportPreviousUpdateResult()
+    {
+        try
+        {
+            if (File.Exists(UpdateFailedPath))
+            {
+                var reason = File.ReadAllText(UpdateFailedPath).Trim();
+                var tail = File.Exists(UpdateLogPath) ? string.Join(" | ", File.ReadLines(UpdateLogPath).TakeLast(8)) : string.Empty;
+                AppLog.Error(nameof(NativeAppInstaller), $"previous Windows update could not copy its files: {reason} — helper log: {tail}");
+                File.Delete(UpdateFailedPath);
+            }
+            else if (File.Exists(UpdateLogPath))
+            {
+                AppLog.Event("update.windows-helper-ok");
+            }
+
+            if (File.Exists(UpdateLogPath)) File.Delete(UpdateLogPath);
+        }
+        catch
+        {
+            // diagnostics only
+        }
+    }
+
     public void InstallApk(string localFilePath)
     {
         var installDir = AppContext.BaseDirectory.TrimEnd('\\');
@@ -38,15 +70,43 @@ public sealed class NativeAppInstaller : INativeAppInstaller
         // "C:\SecureApp", but relay/ops/new-pc-onboarding.ps1's own -InstallDir can be anything).
         // A literal ' inside a single-quoted PowerShell string is written '' (e.g. C:\Users\O'Neil).
         static string Quote(string path) => path.Replace("'", "''");
+        // 2026-12-20: the helper used to run with SilentlyContinue and no trace, so a failed copy (a file still locked by
+        // the exiting app/AV, a stuck process) left the OLD version relaunching with no error anywhere — "update didn't
+        // work" and nothing to read. Now: wait for the app, force-stop it if it is still alive after 30 s, retry the copy
+        // up to 6 times, log every step to update.log and leave update-failed.txt, which the next start reports to the relay.
+        Directory.CreateDirectory(UpdateLogDirectory);
         var script = $$"""
-            $ErrorActionPreference = 'SilentlyContinue'
+            $ErrorActionPreference = 'Stop'
+            $logFile = '{{Quote(UpdateLogPath)}}'
+            $failFile = '{{Quote(UpdateFailedPath)}}'
+            function Write-UpdateLog($text) { try { Add-Content -Path $logFile -Value ((Get-Date -Format 's') + ' ' + $text) } catch {} }
+            Remove-Item -Path $failFile -Force -ErrorAction SilentlyContinue
+            Write-UpdateLog 'helper started, waiting for pid {{pid}}'
             try { Wait-Process -Id {{pid}} -Timeout 30 } catch {}
-            Start-Sleep -Milliseconds 500
-            Copy-Item -Path '{{Quote(stagingDir)}}\*' -Destination '{{Quote(installDir)}}' -Recurse -Force
-            Remove-Item -Path '{{Quote(stagingDir)}}' -Recurse -Force
-            Remove-Item -Path '{{Quote(localFilePath)}}' -Force
+            if (Get-Process -Id {{pid}} -ErrorAction SilentlyContinue) {
+                Write-UpdateLog 'app still running after 30 s, stopping it'
+                Stop-Process -Id {{pid}} -Force -ErrorAction SilentlyContinue
+            }
+            Start-Sleep -Seconds 1
+            $copied = $false
+            $lastError = ''
+            for ($attempt = 1; $attempt -le 6 -and -not $copied; $attempt++) {
+                try {
+                    Copy-Item -Path '{{Quote(stagingDir)}}\*' -Destination '{{Quote(installDir)}}' -Recurse -Force -ErrorAction Stop
+                    $copied = $true
+                    Write-UpdateLog ('files copied, attempt ' + $attempt)
+                } catch {
+                    $lastError = $_.Exception.Message
+                    Write-UpdateLog ('copy attempt ' + $attempt + ' failed: ' + $lastError)
+                    Start-Sleep -Seconds 3
+                }
+            }
+            if (-not $copied) { Set-Content -Path $failFile -Value $lastError -Encoding UTF8 }
+            Remove-Item -Path '{{Quote(stagingDir)}}' -Recurse -Force -ErrorAction SilentlyContinue
+            Remove-Item -Path '{{Quote(localFilePath)}}' -Force -ErrorAction SilentlyContinue
+            Write-UpdateLog 'starting the app'
             Start-Process -FilePath '{{Quote(exePath)}}' -WorkingDirectory '{{Quote(installDir)}}'
-            Remove-Item -Path '{{Quote(scriptPath)}}' -Force
+            Remove-Item -Path '{{Quote(scriptPath)}}' -Force -ErrorAction SilentlyContinue
             """;
         // UTF-8 WITH BOM: Windows PowerShell 5.1 reads a BOM-less script as ANSI, which turned an install
         // dir like "K:\Meduňa\Appka" into mojibake so nothing was copied and the app never relaunched.

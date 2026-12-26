@@ -605,6 +605,10 @@
                         <Label Text="Profil" Style="{StaticResource SectionHeader}" Margin="0" />
                         <Label Text="{Binding ActiveProfileNameText}" FontSize="11" />
                         <Button Text="Odhlásit se" Style="{StaticResource SecondaryButton}" Command="{Binding LogOutCommand}" />
+
+                        <Label Text="Automatické odhlášení při nečinnosti" Style="{StaticResource SectionHeader}" Margin="0,10,0,0" />
+                        <Picker ItemsSource="{Binding IdleLogoutChoices}" SelectedIndex="{Binding IdleLogoutIndex}" />
+                        <Label Text="Když na počítači nikdo nepoužije klávesnici ani myš, appka se po zvolené době odhlásí a při dalším použití si vyžádá heslo profilu. Do přihlášení nechodí zprávy ani oznámení." FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
                     </VerticalStackLayout>
                 </Border>
                 </VerticalStackLayout>

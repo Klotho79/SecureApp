@@ -2442,6 +2442,12 @@ public partial class App : Application
 				};
 			ScreenCaptureGuard.Refresh();
 
+#if WINDOWS
+			// 2026-12-20: PC profile logs out after 10 min without keyboard/mouse input (Infrastructure.IdleLogout).
+			Infrastructure.IdleLogout.Start(window.Dispatcher);
+			Infrastructure.NativeAppInstaller.ReportPreviousUpdateResult(); // did the last PC update copy its files? (2026-12-20)
+#endif
+
 			// Milestone 5 (E2EE Chat) connect: handled entirely by RunConnectionSupervisorLoopAsync
 			// now, started from the constructor above — its very first tick fires almost immediately,
 			// so launch-time connect behavior is unchanged; nothing further to kick off here.

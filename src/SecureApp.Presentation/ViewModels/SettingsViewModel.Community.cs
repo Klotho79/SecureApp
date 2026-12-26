@@ -27,6 +27,18 @@ public sealed partial class SettingsViewModel
     [RelayCommand]
     private void LogOut() => Profiles.ActiveProfile.ClearAndRestart();
 
+    // 2026-12-20: automatic logout after idle time (Windows watcher: Infrastructure.IdleLogout).
+    public IReadOnlyList<string> IdleLogoutChoices => Profiles.IdleLogoutSetting.ChoiceLabels;
+
+    [ObservableProperty]
+    public partial int IdleLogoutIndex { get; set; } = Profiles.IdleLogoutSetting.Index;
+
+    partial void OnIdleLogoutIndexChanged(int value)
+    {
+        if (value < 0) return; // a Picker briefly reports -1 while its items are (re)bound
+        Profiles.IdleLogoutSetting.Index = value;
+    }
+
     // --- Settings sub-tabs (2026-09-24) — the page had grown to ~15 stacked cards in one scroll,
     // which the user found cluttered ("nepřehledné"). Grouped into Uživatel / Systém / Admin, one
     // shown at a time. Plain int + derived bools + a select command, converter-free (the tab
