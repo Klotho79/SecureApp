@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.1.78",
+    "code": 184,
+    "date": "26. 12. 2026",
+    "items": [
+      "Widget Robotické operativy se teď obnoví i u zařízení, která do appky jen nahlížejí a sama nic na Opicentru nezapisují.",
+      "Vzhled a rozložení (styl, hustota, Nástěnka, Nastavení) jde teď nastavit pro každé zařízení, ne jen pro Admina; horní a spodní lišta nově reaguje na zvolený styl.",
+      "Zapomenuté heslo jde obnovit přes admina (zavolá zpátky, vydá jednorázový kód).",
+      "Počítač se po 10 minutách nečinnosti sám odhlásí (nastavitelné v Nastavení → Profil).",
+      "Vydávání aktualizací jde nově rozdělit na testovací a ostrou větev."
+    ]
+  },
+  {
     "version": "0.1.77",
     "code": 183,
     "date": "18. 12. 2026",
