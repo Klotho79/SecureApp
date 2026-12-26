@@ -28,10 +28,12 @@ namespace SecureApp.Presentation.Updates;
 public sealed class UpdateService : IUpdateService
 {
     private readonly ITransportSettingsRepository _transportSettingsRepository;
+    private readonly IDevicePolicyService _devicePolicyService;
 
-    public UpdateService(ITransportSettingsRepository transportSettingsRepository)
+    public UpdateService(ITransportSettingsRepository transportSettingsRepository, IDevicePolicyService devicePolicyService)
     {
         _transportSettingsRepository = transportSettingsRepository ?? throw new ArgumentNullException(nameof(transportSettingsRepository));
+        _devicePolicyService = devicePolicyService ?? throw new ArgumentNullException(nameof(devicePolicyService));
     }
 
     /// <summary>The relay's own per-platform route segment — "windows" or "android" (every other MAUI target this app ships to update is Android-based, so it's the fallback rather than iOS/MacCatalyst, which this app doesn't ship update binaries for at all).</summary>
@@ -39,12 +41,40 @@ public sealed class UpdateService : IUpdateService
 
     private static string LocalFileName => OperatingSystem.IsWindows() ? "secureapp-update.zip" : "secureapp-update.apk";
 
+    /// <summary>
+    /// Staged rollout (2026-12-23, user's own ask: "uzivatele nepoterebuji stahovat me ladici verze"):
+    /// an Admin device (just this user's own) sees "dev" builds first, a Modifier (trusted testers like
+    /// Petr Faltus) sees "early" once promoted, everyone else stays on the plain "stable" release — see
+    /// the relay's own SanitizeChannel/ChannelFileName remarks for how a device's choice here maps to a
+    /// file on disk, and [[feedback-version-compatibility]] for why this is purely additive: a device
+    /// that fails to read its own role (not registered yet, offline) falls back to "stable", never blocks
+    /// the update check itself.
+    /// </summary>
+    private async Task<string?> ResolveChannelAsync(CancellationToken ct)
+    {
+        try
+        {
+            var policy = await _devicePolicyService.GetMyPolicyAsync(ct);
+            return policy.Role switch
+            {
+                SecureApp.Domain.Enums.Role.Admin => "dev",
+                SecureApp.Domain.Enums.Role.Modifier => "early",
+                _ => null,
+            };
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public async Task<UpdateCheckResult> CheckForUpdateAsync(CancellationToken ct = default)
     {
         try
         {
             using var http = SecureApp.Presentation.Transport.RelayHttp.CreateClient(); http.BaseAddress = await ResolveHttpBaseAsync(ct);
-            var manifest = await http.GetFromJsonAsync<UpdateManifestDto>($"download/{PlatformName}/version", ct);
+            var channel = await ResolveChannelAsync(ct);
+            var manifest = await http.GetFromJsonAsync<UpdateManifestDto>(ChannelUrl($"download/{PlatformName}/version", channel), ct);
             if (manifest is null)
                 return new UpdateCheckResult(false, null, null, "Na relay serveru zatím není nahraná žádná verze appky.");
 
@@ -67,15 +97,16 @@ public sealed class UpdateService : IUpdateService
         // straight through to the unconditional full download below on ANY failure (old relay with no
         // manifest yet, network hiccup, local files that don't match what the manifest expects) — the
         // full path is always correct, just occasionally not the smallest one.
+        var channel = await ResolveChannelAsync(ct);
         if (OperatingSystem.IsWindows())
         {
-            var delta = await TryDownloadWindowsDeltaAsync(onProgress, ct);
+            var delta = await TryDownloadWindowsDeltaAsync(channel, onProgress, ct);
             if (delta is not null)
                 return delta;
         }
 
         using var http = SecureApp.Presentation.Transport.RelayHttp.CreateClient(); http.BaseAddress = await ResolveHttpBaseAsync(ct);
-        using var response = await http.GetAsync($"download/{PlatformName}", HttpCompletionOption.ResponseHeadersRead, ct);
+        using var response = await http.GetAsync(ChannelUrl($"download/{PlatformName}", channel), HttpCompletionOption.ResponseHeadersRead, ct);
         response.EnsureSuccessStatusCode();
 
         return await SaveToCacheAsync(response, LocalFileName, onProgress, ct);
@@ -111,12 +142,12 @@ public sealed class UpdateService : IUpdateService
     /// differs. Returns null on anything that doesn't cleanly work out — the caller falls back to a
     /// full download rather than ever treating this as a hard error.
     /// </summary>
-    private async Task<string?> TryDownloadWindowsDeltaAsync(IProgress<double>? onProgress, CancellationToken ct)
+    private async Task<string?> TryDownloadWindowsDeltaAsync(string? channel, IProgress<double>? onProgress, CancellationToken ct)
     {
         try
         {
             using var http = SecureApp.Presentation.Transport.RelayHttp.CreateClient(); http.BaseAddress = await ResolveHttpBaseAsync(ct);
-            var manifest = await http.GetFromJsonAsync<Dictionary<string, string>>("download/windows/manifest", ct);
+            var manifest = await http.GetFromJsonAsync<Dictionary<string, string>>(ChannelUrl("download/windows/manifest", channel), ct);
             if (manifest is null || manifest.Count == 0)
                 return null;
 
@@ -136,7 +167,7 @@ public sealed class UpdateService : IUpdateService
             if (needed.Count == 0)
                 return null;
 
-            using var response = await http.PostAsJsonAsync("download/windows/delta", new { paths = needed }, ct);
+            using var response = await http.PostAsJsonAsync(ChannelUrl("download/windows/delta", channel), new { paths = needed }, ct);
             if (!response.IsSuccessStatusCode)
                 return null;
 
@@ -157,8 +188,13 @@ public sealed class UpdateService : IUpdateService
     public async Task<string> GetDownloadUrlAsync(CancellationToken ct = default)
     {
         var baseUri = await ResolveHttpBaseAsync(ct);
-        return new Uri(baseUri, $"download/{PlatformName}").ToString();
+        var channel = await ResolveChannelAsync(ct);
+        return new Uri(baseUri, ChannelUrl($"download/{PlatformName}", channel)).ToString();
     }
+
+    /// <summary>Appends "?channel=X" when <paramref name="channel"/> is non-null/"stable" — matches the relay's own SanitizeChannel (dev/early, else no suffix at all).</summary>
+    private static string ChannelUrl(string relativePath, string? channel) =>
+        channel is null ? relativePath : $"{relativePath}?channel={Uri.EscapeDataString(channel)}";
 
     private async Task<Uri> ResolveHttpBaseAsync(CancellationToken ct)
     {

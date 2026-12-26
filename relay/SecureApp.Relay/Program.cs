@@ -194,16 +194,16 @@ app.MapGet("/download", () =>
     return Results.Content(DownloadPageHtml(androidAvailable, androidSize, windowsAvailable, windowsSize, onboardingAvailable, noAdminAvailable), "text/html; charset=utf-8");
 });
 
-app.MapGet("/download/android", () =>
+app.MapGet("/download/android", (string? channel) =>
 {
-    var path = Path.Combine(downloadsDir, "secureapp-android.apk");
+    var path = ChannelPathOrStable(downloadsDir, "secureapp-android", "apk", channel);
     if (!File.Exists(path))
         return Results.NotFound("Android verze zatím není nahraná.");
 
     // Suggested filename carries the version (2026-10-12, user's own ask) — without it every manual
     // download from /download lands as the same generic "SecureApp.apk", so a browser's download
     // history/folder can't tell two releases apart without opening the file.
-    var versionName = ReadVersionName(Path.Combine(downloadsDir, "secureapp-android.version.json"));
+    var versionName = ReadVersionName(ChannelPathOrStable(downloadsDir, "secureapp-android.version", "json", channel));
     var downloadName = versionName is null ? "SecureApp.apk" : $"SecureApp-{versionName}.apk";
 
     // enableRangeProcessing: the client's foreground-service downloader resumes an interrupted
@@ -219,14 +219,14 @@ app.MapGet("/download/android", () =>
 // Presentation csproj's own remarks on the matching SelfContained switch). Also the file the in-app
 // Windows updater itself downloads (2026-10-12, see /download/windows/version + INativeAppInstaller's
 // Windows implementation) — not just a manual-install artifact anymore.
-app.MapGet("/download/windows", () =>
+app.MapGet("/download/windows", (string? channel) =>
 {
-    var path = Path.Combine(downloadsDir, "secureapp-windows-portable.zip");
+    var path = ChannelPathOrStable(downloadsDir, "secureapp-windows-portable", "zip", channel);
     if (!File.Exists(path))
         return Results.NotFound("Windows verze zatím není nahraná.");
 
     // Suggested filename carries the version, same reasoning as /download/android above.
-    var versionName = ReadVersionName(Path.Combine(downloadsDir, "secureapp-windows.version.json"));
+    var versionName = ReadVersionName(ChannelPathOrStable(downloadsDir, "secureapp-windows.version", "json", channel));
     var downloadName = versionName is null ? "SecureApp-Windows-portable.zip" : $"SecureApp-Windows-{versionName}.zip";
 
     return Results.File(path, "application/zip", downloadName, enableRangeProcessing: true);
@@ -329,14 +329,14 @@ app.MapGet("/download/ops/{name}", (string name) =>
 // as /download itself (a device that's already this far along already has the app, but checking
 // "is there something newer" shouldn't need a device credential either — it's the same "anyone
 // already on the network" exposure /health and /download already accept).
-app.MapGet("/download/android/version", () => ServeJsonFile(Path.Combine(downloadsDir, "secureapp-android.version.json")));
+app.MapGet("/download/android/version", (string? channel) => ServeJsonFile(ChannelPathOrStable(downloadsDir, "secureapp-android.version", "json", channel)));
 
 // Self-update, Windows side (2026-10-12, mirrors /download/android/version above) — the in-app
 // update check on a Windows device reads THIS, not the Android one; before this existed, UpdateService
 // always queried the Android manifest regardless of platform, so a Windows device compared its own
 // build number against the ANDROID release and, even when it detected a newer version, had no actual
 // installer to hand off to (see INativeAppInstaller's Windows implementation for that other half).
-app.MapGet("/download/windows/version", () => ServeJsonFile(Path.Combine(downloadsDir, "secureapp-windows.version.json")));
+app.MapGet("/download/windows/version", (string? channel) => ServeJsonFile(ChannelPathOrStable(downloadsDir, "secureapp-windows.version", "json", channel)));
 
 // Delta updates (2026-10-14, user's own ask: avoid re-downloading the whole ~170MB portable build
 // for a small change). Path→sha256 for every file in the CURRENT secureapp-windows-portable.zip,
@@ -344,16 +344,16 @@ app.MapGet("/download/windows/version", () => ServeJsonFile(Path.Combine(downloa
 // until the first post-feature upload (e.g. right after this itself ships) — the client treats a
 // 404 here as "no delta support yet" and falls back to the unconditional full /download/windows,
 // so an older zip with no matching manifest is never a hard failure.
-app.MapGet("/download/windows/manifest", () => ServeJsonFile(Path.Combine(downloadsDir, "secureapp-windows.manifest.json")));
+app.MapGet("/download/windows/manifest", (string? channel) => ServeJsonFile(ChannelPathOrStable(downloadsDir, "secureapp-windows.manifest", "json", channel)));
 
 // Returns a small zip containing only the requested files, read directly out of the already-stored
 // full zip (ZipArchiveEntry.Open on a name match — never touches the filesystem with the client's
 // own input, so there's no path-traversal surface here despite Paths being client-supplied).
 // Deliberately intersected against the manifest's own known file list rather than trusted outright.
-app.MapPost("/download/windows/delta", async (WindowsDeltaRequest body) =>
+app.MapPost("/download/windows/delta", async (WindowsDeltaRequest body, string? channel) =>
 {
-    var zipPath = Path.Combine(downloadsDir, "secureapp-windows-portable.zip");
-    var manifestPath = Path.Combine(downloadsDir, "secureapp-windows.manifest.json");
+    var zipPath = ChannelPathOrStable(downloadsDir, "secureapp-windows-portable", "zip", channel);
+    var manifestPath = ChannelPathOrStable(downloadsDir, "secureapp-windows.manifest", "json", channel);
     if (!File.Exists(zipPath) || !File.Exists(manifestPath))
         return Results.NotFound();
 
@@ -385,7 +385,7 @@ app.MapPost("/download/windows/delta", async (WindowsDeltaRequest body) =>
 
 // Lets a future release be published with one authenticated POST from the dev machine instead of
 // manually scp-ing the APK onto the Pi — same admin-secret gate as /admin/deploy right above.
-app.MapPost("/admin/upload/android", async (HttpRequest request) =>
+app.MapPost("/admin/upload/android", async (HttpRequest request, string? channel) =>
 {
     if (!IsAdminAuthorized(request, adminSecret))
         return Results.Unauthorized();
@@ -404,10 +404,10 @@ app.MapPost("/admin/upload/android", async (HttpRequest request) =>
     if (string.IsNullOrEmpty(versionName))
         versionName = versionCode.ToString();
 
-    await WriteFileAtomicAsync(Path.Combine(downloadsDir, "secureapp-android.apk"), stream => file.CopyToAsync(stream));
-    await WriteVersionManifestAsync(Path.Combine(downloadsDir, "secureapp-android.version.json"), versionCode, versionName);
+    await WriteFileAtomicAsync(Path.Combine(downloadsDir, ChannelFileName("secureapp-android", "apk", channel)), stream => file.CopyToAsync(stream));
+    await WriteVersionManifestAsync(Path.Combine(downloadsDir, ChannelFileName("secureapp-android.version", "json", channel)), versionCode, versionName);
 
-    return Results.Ok(new { uploaded = true, sizeBytes = file.Length, versionCode, versionName });
+    return Results.Ok(new { uploaded = true, sizeBytes = file.Length, versionCode, versionName, channel = SanitizeChannel(channel) ?? "stable" });
 });
 
 // Uploads the Windows portable build next to /download/windows above — same admin-secret gate as
@@ -423,12 +423,12 @@ app.MapPost("/admin/upload/android", async (HttpRequest request) =>
 // secureapp-windows.version.json so /download/windows/version (and therefore the in-app Windows
 // update check) actually sees the new release. Omitted on purpose until now; this is why a Windows
 // device could never detect/install its own update (it was comparing against the ANDROID manifest).
-app.MapPost("/admin/upload/windows", async (HttpRequest request, int? versionCode, string? versionName) =>
+app.MapPost("/admin/upload/windows", async (HttpRequest request, int? versionCode, string? versionName, string? channel) =>
 {
     if (!IsAdminAuthorized(request, adminSecret))
         return Results.Unauthorized();
 
-    var zipPath = Path.Combine(downloadsDir, "secureapp-windows-portable.zip");
+    var zipPath = Path.Combine(downloadsDir, ChannelFileName("secureapp-windows-portable", "zip", channel));
     await WriteFileAtomicAsync(zipPath, stream => request.Body.CopyToAsync(stream));
 
     // Delta-update manifest (2026-10-14) — recomputed on every upload so /download/windows/manifest
@@ -449,15 +449,55 @@ app.MapPost("/admin/upload/windows", async (HttpRequest request, int? versionCod
             }
         }
 
-        var manifestPath = Path.Combine(downloadsDir, "secureapp-windows.manifest.json");
+        var manifestPath = Path.Combine(downloadsDir, ChannelFileName("secureapp-windows.manifest", "json", channel));
         await File.WriteAllTextAsync(manifestPath, System.Text.Json.JsonSerializer.Serialize(manifest));
     }
     catch { /* see remarks above — delta support only, never blocks the upload */ }
 
     if (versionCode is { } code)
-        await WriteVersionManifestAsync(Path.Combine(downloadsDir, "secureapp-windows.version.json"), code, string.IsNullOrEmpty(versionName) ? code.ToString() : versionName);
+        await WriteVersionManifestAsync(Path.Combine(downloadsDir, ChannelFileName("secureapp-windows.version", "json", channel)), code, string.IsNullOrEmpty(versionName) ? code.ToString() : versionName);
 
-    return Results.Ok(new { uploaded = true, sizeBytes = new FileInfo(zipPath).Length, versionCode, versionName });
+    return Results.Ok(new { uploaded = true, sizeBytes = new FileInfo(zipPath).Length, versionCode, versionName, channel = SanitizeChannel(channel) ?? "stable" });
+});
+
+// Promotes an already-uploaded channel's build to a wider one by copying the files server-side —
+// releasing to "early"/"stable" is the SAME bytes a dev build already proved out, never a fresh
+// upload over the network (2026-12-23, user's own staged-rollout ask: dev -> early -> stable). Missing
+// optional files (e.g. no Windows delta manifest yet) are skipped rather than failing the whole call.
+app.MapPost("/admin/promote/{platform}", (HttpRequest request, string platform, string from, string to) =>
+{
+    if (!IsAdminAuthorized(request, adminSecret))
+        return Results.Unauthorized();
+    if (platform is not ("android" or "windows"))
+        return Results.BadRequest("platform must be 'android' or 'windows'.");
+
+    (string BaseName, string Ext)[] parts = platform == "android"
+        ?
+        [
+            ("secureapp-android", "apk"),
+            ("secureapp-android.version", "json"),
+        ]
+        :
+        [
+            ("secureapp-windows-portable", "zip"),
+            ("secureapp-windows.version", "json"),
+            ("secureapp-windows.manifest", "json"),
+        ];
+
+    var copied = new List<string>();
+    foreach (var (baseName, ext) in parts)
+    {
+        var sourcePath = Path.Combine(downloadsDir, ChannelFileName(baseName, ext, from));
+        if (!File.Exists(sourcePath)) continue;
+        var destPath = Path.Combine(downloadsDir, ChannelFileName(baseName, ext, to));
+        File.Copy(sourcePath, destPath, overwrite: true);
+        copied.Add(Path.GetFileName(destPath));
+    }
+
+    if (copied.Count == 0)
+        return Results.NotFound($"Nothing to promote: '{platform}' has no uploaded build on channel '{SanitizeChannel(from) ?? "stable"}'.");
+
+    return Results.Ok(new { promoted = true, platform, from = SanitizeChannel(from) ?? "stable", to = SanitizeChannel(to) ?? "stable", files = copied });
 });
 
 app.MapPost("/admin/invites", (HttpRequest request, CreateInviteRequest body, RelayDatabase db) =>
@@ -2857,6 +2897,38 @@ static string FormatMegabytes(string path) => $"{new FileInfo(path).Length / 102
 
 static IResult ServeJsonFile(string path) =>
     File.Exists(path) ? Results.Content(File.ReadAllText(path), "application/json") : Results.NotFound();
+
+/// <summary>
+/// Staged rollout channels (2026-12-23, user's own ask): "dev" (just the admin's own devices), "early"
+/// (admin + modifier), or none/"stable" (everyone) — which one a device asks for is decided client-side
+/// from its own role (see UpdateService), this relay only serves whatever file exists under that name.
+/// Any other string is a channel this relay doesn't need to know about yet ("časem bude asi úrovní víc")
+/// — accepted as-is (sanitized to safe characters) rather than hardcoded to a fixed list, so adding one
+/// is purely a client + re-upload change, never a relay code change. "stable"/empty/unsafe always means
+/// no suffix — the pre-existing filename — so every already-deployed device and upload script keeps
+/// working completely unchanged (see [[feedback-version-compatibility]]: dev/early/stable devices talk
+/// to this same relay at the same time, so nothing here may depend on everyone being on one version).
+/// </summary>
+static string? SanitizeChannel(string? channel)
+{
+    if (string.IsNullOrWhiteSpace(channel) || string.Equals(channel, "stable", StringComparison.OrdinalIgnoreCase))
+        return null;
+    var lowered = channel.Trim().ToLowerInvariant();
+    return lowered.Length <= 32 && lowered.All(ch => (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-') ? lowered : null;
+}
+
+/// <summary>"{baseName}.{ext}" for stable, "{baseName}.{channel}.{ext}" otherwise.</summary>
+static string ChannelFileName(string baseName, string ext, string? channel) =>
+    SanitizeChannel(channel) is { } c ? $"{baseName}.{c}.{ext}" : $"{baseName}.{ext}";
+
+/// <summary>The channel's own file if one was ever uploaded there, else the stable one — so "dev"/"early"
+/// simply mirror "stable" until the admin actually publishes something on that channel (first use, or a
+/// channel that will never get its own build at all).</summary>
+static string ChannelPathOrStable(string downloadsDir, string baseName, string ext, string? channel)
+{
+    var channelPath = Path.Combine(downloadsDir, ChannelFileName(baseName, ext, channel));
+    return File.Exists(channelPath) ? channelPath : Path.Combine(downloadsDir, ChannelFileName(baseName, ext, null));
+}
 
 static Task WriteVersionManifestAsync(string versionPath, int versionCode, string versionName) =>
     File.WriteAllTextAsync(versionPath, System.Text.Json.JsonSerializer.Serialize(new UpdateManifest(versionCode, versionName, DateTimeOffset.UtcNow)));
