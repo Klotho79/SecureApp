@@ -329,7 +329,7 @@ public sealed class HttpRelayAdminService : IRelayAdminService
             throw new InvalidOperationException("Toto zařízení nemá roli Admin na relay serveru.");
         response.EnsureSuccessStatusCode();
         var items = await response.Content.ReadFromJsonAsync<List<PasswordResetSummary>>(HttpJsonOptions, ct) ?? [];
-        return items.Select(r => new SecureApp.Domain.ValueObjects.PasswordResetRequest(r.Id, r.Email, r.ProfileName, r.CreatedAtUtc, r.CodeIssued)).ToList();
+        return items.Select(r => new SecureApp.Domain.ValueObjects.PasswordResetRequest(r.Id, r.Email, r.ProfileName, r.CreatedAtUtc, r.CodeIssued, r.PushDelivered)).ToList();
     }
 
     public async Task<SecureApp.Domain.ValueObjects.PasswordResetCode> IssuePasswordResetCodeAsync(Uri endpoint, Guid requestId, CancellationToken ct = default)
@@ -356,7 +356,7 @@ public sealed class HttpRelayAdminService : IRelayAdminService
         await SendDecisionAsync(request, ct);
     }
 
-    private sealed record PasswordResetSummary(Guid Id, string Email, string ProfileName, DateTimeOffset CreatedAtUtc, bool CodeIssued);
+    private sealed record PasswordResetSummary(Guid Id, string Email, string ProfileName, DateTimeOffset CreatedAtUtc, bool CodeIssued, bool PushDelivered);
 
     private sealed record PasswordResetCodeDto(string Code, DateTimeOffset ExpiresAtUtc);
 

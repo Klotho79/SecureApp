@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Text.Json;
 using SecureApp.Domain.Enums;
 using SecureApp.Domain.Interfaces.Repositories;
 using SecureApp.Domain.Interfaces.Services;
@@ -13,18 +12,11 @@ namespace SecureApp.Presentation.Transport;
 /// invited person has no credential yet — so it needs no device auth and falls back to the relay's public address when this
 /// install has no saved endpoint yet (a brand-new device that has not opened Settings once).
 /// </remarks>
-public sealed class HttpPersonInviteService : IPersonInviteService
+public sealed class HttpPersonInviteService : RelayServiceBase, IPersonInviteService
 {
-    private static readonly JsonSerializerOptions HttpJsonOptions = new(JsonSerializerDefaults.Web);
-
-    private readonly ITransportSettingsRepository _transportSettingsRepository;
-    private readonly ISecureVaultKeyStore _vault;
-    private readonly HttpClient _httpClient = RelayHttp.CreateClient(TimeSpan.FromSeconds(20));
-
     public HttpPersonInviteService(ITransportSettingsRepository transportSettingsRepository, ISecureVaultKeyStore vault)
+        : base(vault, transportSettingsRepository, TimeSpan.FromSeconds(20))
     {
-        _transportSettingsRepository = transportSettingsRepository ?? throw new ArgumentNullException(nameof(transportSettingsRepository));
-        _vault = vault ?? throw new ArgumentNullException(nameof(vault));
     }
 
     public async Task<PersonInviteCreated> CreateAsync(string displayName, string email, Role role, CancellationToken ct = default)
@@ -34,9 +26,9 @@ public sealed class HttpPersonInviteService : IPersonInviteService
         if (role == Role.Admin)
             throw new InvalidOperationException("Nový člen nemůže být administrátor.");
 
-        using var request = await RelayHttp.CreateAuthorizedRequestAsync(HttpMethod.Post, "invitations", _transportSettingsRepository, _vault, ct);
-        request.Content = JsonContent.Create(new { DisplayName = displayName.Trim(), Email = email.Trim(), Role = (int)role }, options: HttpJsonOptions);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Post, "invitations",
+            new { DisplayName = displayName.Trim(), Email = email.Trim(), Role = (int)role }, ct);
+        using var response = await Http.SendAsync(request, ct);
 
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new InvalidOperationException("Pozvánky smí vytvářet jen administrátor.");
@@ -57,7 +49,7 @@ public sealed class HttpPersonInviteService : IPersonInviteService
     {
         if (string.IsNullOrWhiteSpace(token)) return null;
 
-        var configured = (await _transportSettingsRepository.GetAsync(ct))?.EndpointUri;
+        var configured = (await TransportSettings.GetAsync(ct))?.EndpointUri;
         var candidates = new List<Uri>();
         if (configured is not null) candidates.Add(RelayHttp.ToHttpUri(configured));
         var publicUri = RelayHttp.ToHttpUri(new Uri(RelayDefaults.PublicEndpoint));
@@ -68,7 +60,7 @@ public sealed class HttpPersonInviteService : IPersonInviteService
         {
             try
             {
-                using var response = await _httpClient.GetAsync(new Uri(baseUri, $"invitations/{Uri.EscapeDataString(token.Trim())}"), ct);
+                using var response = await Http.GetAsync(new Uri(baseUri, $"invitations/{Uri.EscapeDataString(token.Trim())}"), ct);
                 if (response.StatusCode == HttpStatusCode.NotFound)
                     return null; // unknown, used or expired — the relay says which only by omission, deliberately
                 response.EnsureSuccessStatusCode();
@@ -86,8 +78,8 @@ public sealed class HttpPersonInviteService : IPersonInviteService
 
     public async Task<IReadOnlyList<OpenPersonInvite>> ListOpenAsync(CancellationToken ct = default)
     {
-        using var request = await RelayHttp.CreateAuthorizedRequestAsync(HttpMethod.Get, "invitations", _transportSettingsRepository, _vault, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Get, "invitations", null, ct);
+        using var response = await Http.SendAsync(request, ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new InvalidOperationException("Pozvánky smí spravovat jen administrátor.");
         if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
@@ -100,8 +92,8 @@ public sealed class HttpPersonInviteService : IPersonInviteService
     public async Task RevokeAsync(string inviteId, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(inviteId);
-        using var request = await RelayHttp.CreateAuthorizedRequestAsync(HttpMethod.Delete, $"invitations/{Uri.EscapeDataString(inviteId)}", _transportSettingsRepository, _vault, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Delete, $"invitations/{Uri.EscapeDataString(inviteId)}", null, ct);
+        using var response = await Http.SendAsync(request, ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new InvalidOperationException("Pozvánky smí spravovat jen administrátor.");
         if (response.StatusCode == HttpStatusCode.NotFound)

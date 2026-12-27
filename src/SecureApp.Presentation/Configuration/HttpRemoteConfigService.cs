@@ -1,5 +1,3 @@
-using System.Net.Http.Json;
-using System.Text.Json;
 using SecureApp.Domain.Interfaces.Repositories;
 using SecureApp.Domain.Interfaces.Services;
 using SecureApp.Presentation.Transport;
@@ -10,30 +8,25 @@ namespace SecureApp.Presentation.Configuration;
 /// <remarks>
 /// Lives in Presentation for the same reason every other Http*Service here does — needs
 /// <c>HttpClient</c> + the relay endpoint/device-identity configuration, via the shared
-/// <see cref="RelayHttp"/> plumbing every CMS-style service already uses.
+/// <see cref="RelayServiceBase"/> plumbing every CMS-style service already uses.
 ///
 /// Caches the whole GET /config response in memory for <see cref="CacheLifetime"/> — read-heavy
 /// (every flag check this app makes), write-rare (an admin toggling something) is exactly the shape
 /// a short-TTL cache fits, and it means dialing a bad flag back on the relay still takes effect
 /// within a few minutes, not instantly but without a rebuild either.
 /// </remarks>
-public sealed class HttpRemoteConfigService : IRemoteConfigService
+public sealed class HttpRemoteConfigService : RelayServiceBase, IRemoteConfigService
 {
     private static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(5);
-    private static readonly JsonSerializerOptions HttpJsonOptions = new(JsonSerializerDefaults.Web);
 
-    private readonly ITransportSettingsRepository _transportSettingsRepository;
-    private readonly ISecureVaultKeyStore _vault;
-    private readonly HttpClient _httpClient = RelayHttp.CreateClient();
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
 
     private IReadOnlyDictionary<string, string> _cached = new Dictionary<string, string>();
     private DateTimeOffset _cachedAtUtc = DateTimeOffset.MinValue;
 
     public HttpRemoteConfigService(ITransportSettingsRepository transportSettingsRepository, ISecureVaultKeyStore vault)
+        : base(vault, transportSettingsRepository)
     {
-        _transportSettingsRepository = transportSettingsRepository ?? throw new ArgumentNullException(nameof(transportSettingsRepository));
-        _vault = vault ?? throw new ArgumentNullException(nameof(vault));
     }
 
     public async Task<bool> GetFlagAsync(string key, bool defaultValue, CancellationToken ct = default)
@@ -60,11 +53,7 @@ public sealed class HttpRemoteConfigService : IRemoteConfigService
             if (DateTimeOffset.UtcNow - _cachedAtUtc < CacheLifetime)
                 return _cached;
 
-            using var request = await RelayHttp.CreateAuthorizedRequestAsync(HttpMethod.Get, "config", _transportSettingsRepository, _vault, ct);
-            using var response = await _httpClient.SendAsync(request, ct);
-            response.EnsureSuccessStatusCode();
-
-            var dto = await response.Content.ReadFromJsonAsync<RemoteConfigDto>(HttpJsonOptions, ct);
+            var dto = await GetJsonAsync<RemoteConfigDto>("config", ct);
             _cached = dto?.Values ?? new Dictionary<string, string>();
             _cachedAtUtc = DateTimeOffset.UtcNow;
             return _cached;

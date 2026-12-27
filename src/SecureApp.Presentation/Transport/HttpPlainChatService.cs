@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Text.Json;
 using SecureApp.Domain.Interfaces.Repositories;
 using SecureApp.Domain.Interfaces.Services;
 using SecureApp.Domain.ValueObjects;
@@ -9,21 +8,14 @@ namespace SecureApp.Presentation.Transport;
 
 /// <inheritdoc cref="IPlainChatService"/>
 /// <remarks>Same shape as every other Http*Service here — the shared <see cref="RelayHttp"/> plumbing adds the device auth. An older relay without these endpoints answers 404 on the list, reported as a plain "not available yet" instead of a crash.</remarks>
-public sealed class HttpPlainChatService : IPlainChatService
+public sealed class HttpPlainChatService : RelayServiceBase, IPlainChatService
 {
-    private static readonly JsonSerializerOptions HttpJsonOptions = new(JsonSerializerDefaults.Web);
-
-    private readonly ITransportSettingsRepository _transportSettingsRepository;
-    private readonly ISecureVaultKeyStore _vault;
-    private readonly HttpClient _httpClient = RelayHttp.CreateClient(TimeSpan.FromSeconds(30));
-
     /// <summary>Files can be tens of megabytes over a mobile link — the short timeout of normal calls would cut them off.</summary>
     private readonly HttpClient _uploadClient = RelayHttp.CreateClient(TimeSpan.FromMinutes(5));
 
     public HttpPlainChatService(ITransportSettingsRepository transportSettingsRepository, ISecureVaultKeyStore vault)
+        : base(vault, transportSettingsRepository, TimeSpan.FromSeconds(30))
     {
-        _transportSettingsRepository = transportSettingsRepository ?? throw new ArgumentNullException(nameof(transportSettingsRepository));
-        _vault = vault ?? throw new ArgumentNullException(nameof(vault));
     }
 
     public Task<IReadOnlyList<PlainChatPerson>> ListPeopleAsync(CancellationToken ct = default)
@@ -44,7 +36,7 @@ public sealed class HttpPlainChatService : IPlainChatService
     public async Task<PlainChatMessage> SendAttachmentAsync(Guid chatId, string fileName, Stream content, Guid clientMessageId, CancellationToken ct = default)
     {
         var path = $"plain-chats/{chatId}/attachments?fileName={Uri.EscapeDataString(fileName)}&clientId={clientMessageId}";
-        using var request = await RelayHttp.CreateAuthorizedRequestAsync(HttpMethod.Post, path, _transportSettingsRepository, _vault, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Post, path, null, ct);
         request.Content = new StreamContent(content);
         request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
         using var response = await _uploadClient.SendAsync(request, ct);
@@ -57,7 +49,7 @@ public sealed class HttpPlainChatService : IPlainChatService
 
     public async Task<string> DownloadAttachmentAsync(Guid chatId, Guid attachmentId, string fileName, CancellationToken ct = default)
     {
-        using var request = await RelayHttp.CreateAuthorizedRequestAsync(HttpMethod.Get, $"plain-chats/{chatId}/attachments/{attachmentId}", _transportSettingsRepository, _vault, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Get, $"plain-chats/{chatId}/attachments/{attachmentId}", null, ct);
         using var response = await _uploadClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         if (response.StatusCode == HttpStatusCode.NotFound)
             throw new InvalidOperationException("Příloha už neexistuje.");
@@ -75,8 +67,8 @@ public sealed class HttpPlainChatService : IPlainChatService
 
     public async Task DeleteMessageAsync(Guid chatId, long seq, CancellationToken ct = default)
     {
-        using var request = await RelayHttp.CreateAuthorizedRequestAsync(HttpMethod.Delete, $"plain-chats/{chatId}/messages/{seq}", _transportSettingsRepository, _vault, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Delete, $"plain-chats/{chatId}/messages/{seq}", null, ct);
+        using var response = await Http.SendAsync(request, ct);
         if (response.StatusCode == HttpStatusCode.NotFound)
             throw new InvalidOperationException("Zprávu už nejde smazat (neexistuje, není vaše, nebo server tohle ještě neumí).");
         await EnsureOkAsync(response, ct);
@@ -90,24 +82,22 @@ public sealed class HttpPlainChatService : IPlainChatService
 
     public async Task RenameChatAsync(Guid chatId, string? title, CancellationToken ct = default)
     {
-        using var request = await RelayHttp.CreateAuthorizedRequestAsync(HttpMethod.Put, $"plain-chats/{chatId}/title", _transportSettingsRepository, _vault, ct);
-        request.Content = JsonContent.Create(new { Title = title }, options: HttpJsonOptions);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Put, $"plain-chats/{chatId}/title", new { Title = title }, ct);
+        using var response = await Http.SendAsync(request, ct);
         await EnsureOkAsync(response, ct);
     }
 
     public async Task AddMemberAsync(Guid chatId, Guid memberDeviceId, CancellationToken ct = default)
     {
-        using var request = await RelayHttp.CreateAuthorizedRequestAsync(HttpMethod.Post, $"plain-chats/{chatId}/members", _transportSettingsRepository, _vault, ct);
-        request.Content = JsonContent.Create(new { MemberDeviceId = memberDeviceId }, options: HttpJsonOptions);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Post, $"plain-chats/{chatId}/members", new { MemberDeviceId = memberDeviceId }, ct);
+        using var response = await Http.SendAsync(request, ct);
         await EnsureOkAsync(response, ct);
     }
 
     public async Task RemoveMemberAsync(Guid chatId, Guid memberDeviceId, CancellationToken ct = default)
     {
-        using var request = await RelayHttp.CreateAuthorizedRequestAsync(HttpMethod.Delete, $"plain-chats/{chatId}/members/{memberDeviceId}", _transportSettingsRepository, _vault, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Delete, $"plain-chats/{chatId}/members/{memberDeviceId}", null, ct);
+        using var response = await Http.SendAsync(request, ct);
         await EnsureOkAsync(response, ct);
     }
 
@@ -126,16 +116,15 @@ public sealed class HttpPlainChatService : IPlainChatService
 
     private async Task<T> GetAsync<T>(string path, CancellationToken ct)
     {
-        using var request = await RelayHttp.CreateAuthorizedRequestAsync(HttpMethod.Get, path, _transportSettingsRepository, _vault, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Get, path, null, ct);
+        using var response = await Http.SendAsync(request, ct);
         return await ReadAsync<T>(response, ct);
     }
 
     private async Task<T> PostAsync<T>(string path, object body, CancellationToken ct)
     {
-        using var request = await RelayHttp.CreateAuthorizedRequestAsync(HttpMethod.Post, path, _transportSettingsRepository, _vault, ct);
-        request.Content = JsonContent.Create(body, options: HttpJsonOptions);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Post, path, body, ct);
+        using var response = await Http.SendAsync(request, ct);
         return await ReadAsync<T>(response, ct);
     }
 

@@ -72,7 +72,7 @@ public sealed record ActivationRequestSummary(Guid Id, string DisplayName, strin
 public sealed record PasswordResetRequestBody(string Email, string ProfileName, string? AppBuildSecret = null);
 public sealed record PasswordResetRequestResponse(Guid RequestId);
 public sealed record PasswordResetVerifyBody(Guid RequestId, string Code, string? AppBuildSecret = null);
-public sealed record PasswordResetSummary(Guid Id, string Email, string ProfileName, DateTimeOffset CreatedAtUtc, bool CodeIssued);
+public sealed record PasswordResetSummary(Guid Id, string Email, string ProfileName, DateTimeOffset CreatedAtUtc, bool CodeIssued, bool PushDelivered);
 public sealed record PasswordResetCodeResponse(string Code, DateTimeOffset ExpiresAtUtc);
 
 // --- Device management (2.1, 2026-09-17) — lets an admin see every registered device's staleness

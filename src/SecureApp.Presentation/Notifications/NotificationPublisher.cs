@@ -196,7 +196,7 @@ public static class NotificationPublisher
         return TryAddAsync(notificationRepository, notification, nativeNotificationService, ct);
     }
 
-    /// <summary>A member forgot their password and waits for a one-time code (2026-12-20) — only the admin's device raises this (<c>App.SyncPasswordResetsAsync</c>).</summary>
+    /// <summary>A member forgot their password and waits for a one-time code (2026-12-20) — only the admin's device raises this (<c>App.SyncPasswordResetsAsync</c>), and only when the relay had no device to auto-push the code to (<c>PasswordResetSummary.PushDelivered</c> false, 2026-12-26) — the normal case now reaches the person directly via <see cref="PublishPasswordResetCodeAsync"/>.</summary>
     public static Task PublishPasswordResetRequestAsync(
         INotificationRepository notificationRepository,
         string profileName,
@@ -206,9 +206,34 @@ public static class NotificationPublisher
     {
         var notification = new Notification(
             title: "Zapomenuté heslo",
-            body: $"{profileName} ({email}) žádá o obnovu hesla — zavolejte mu a vydejte kód v Nastavení → Admin → Členové.",
+            body: $"{profileName} ({email}) žádá o obnovu hesla, ale nemá žádné jiné spárované zařízení — zavolejte mu a vydejte kód v Nastavení → Admin → Členové.",
             category: NotificationCategory.System,
             priority: NotificationPriority.Normal);
+        return TryAddAsync(notificationRepository, notification, nativeNotificationService, ct);
+    }
+
+    /// <summary>
+    /// This device (or another of the same person's) is a push target for a password-reset code the person just
+    /// requested on some device (2026-12-26) — raised from <c>App.xaml.cs</c>'s <c>IMessageTransport.PasswordResetCodeReceived</c>
+    /// subscription, which runs for the app's whole lifetime regardless of which profile (if any) is currently open.
+    /// The code is shown in plain text on purpose (see <c>WireFrame.PasswordResetCode</c>'s remarks) — reading it off
+    /// this device's own notification/lock screen is the whole point, replacing the old phone call to the admin.
+    /// Important priority: this is exactly the kind of thing a person is actively waiting to see.
+    /// </summary>
+    public static Task PublishPasswordResetCodeAsync(
+        INotificationRepository notificationRepository,
+        string profileName,
+        string code,
+        DateTimeOffset expiresAtUtc,
+        INativeNotificationService? nativeNotificationService = null,
+        CancellationToken ct = default)
+    {
+        var formattedCode = code.Length == 8 ? $"{code[..4]} {code[4..]}" : code;
+        var notification = new Notification(
+            title: "Obnova hesla",
+            body: $"Kód pro {profileName}: {formattedCode} — platí do {expiresAtUtc.LocalDateTime:H:mm}.",
+            category: NotificationCategory.System,
+            priority: NotificationPriority.Important);
         return TryAddAsync(notificationRepository, notification, nativeNotificationService, ct);
     }
 

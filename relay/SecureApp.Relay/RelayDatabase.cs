@@ -796,6 +796,11 @@ public sealed partial class RelayDatabase
                 expires_at_utc   TEXT NULL
             )
             """);
+        // 2026-12-26: the request is now auto-issued and pushed to the person's own device(s) over the websocket
+        // (see CreatePasswordResetRequest) instead of waiting on an admin; this records whether that push had
+        // anywhere to go at all, so the admin is still notified for the rare request with no matching device.
+        if (!ColumnExists(connection, "password_reset_requests", "push_delivered"))
+            Execute(connection, "ALTER TABLE password_reset_requests ADD COLUMN push_delivered INTEGER NOT NULL DEFAULT 0");
         // 2026-11-22 (Verze B): the sealed history of a person's encrypted chats. The relay only ever holds an opaque blob
         // (AES-GCM under an Argon2id key derived from e-mail + account password on the device) plus the one before it, kept
         // so a bad upload can never destroy the only good copy.
@@ -3136,7 +3141,7 @@ public sealed partial class RelayDatabase
     public const int PasswordResetMaxAttempts = 5;
     private static readonly TimeSpan PasswordResetOpenLifetime = TimeSpan.FromHours(24);
 
-    public sealed record PasswordResetRecord(Guid Id, string Email, string ProfileName, DateTimeOffset CreatedAtUtc, bool CodeIssued);
+    public sealed record PasswordResetRecord(Guid Id, string Email, string ProfileName, DateTimeOffset CreatedAtUtc, bool CodeIssued, bool PushDelivered);
 
     public enum PasswordResetVerifyResult { Ok, Wrong, Locked, ExpiredOrUnknown }
 
@@ -3176,7 +3181,7 @@ public sealed partial class RelayDatabase
         using var connection = OpenConnection();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT id, email, profile_name, status, created_at_utc FROM password_reset_requests
+            SELECT id, email, profile_name, status, created_at_utc, push_delivered FROM password_reset_requests
             WHERE status IN ('Pending', 'Issued') AND created_at_utc > @since ORDER BY created_at_utc
             """;
         command.Parameters.AddWithValue("@since", Format(DateTimeOffset.UtcNow - PasswordResetOpenLifetime));
@@ -3189,9 +3194,36 @@ public sealed partial class RelayDatabase
                 (string)reader["email"],
                 (string)reader["profile_name"],
                 DateTimeOffset.Parse((string)reader["created_at_utc"], CultureInfo.InvariantCulture),
-                string.Equals((string)reader["status"], "Issued", StringComparison.Ordinal)));
+                string.Equals((string)reader["status"], "Issued", StringComparison.Ordinal),
+                Convert.ToInt32(reader["push_delivered"], CultureInfo.InvariantCulture) != 0));
         }
         return result;
+    }
+
+    /// <summary>Every device the relay already associates with this e-mail (an approved activation, or whatever a device last reported via <c>/me/email</c>) — the targets for the auto-push in <see cref="CreatePasswordResetRequest"/>. May be empty (e.g. the device that first activated this e-mail was replaced and the new one never called /me/email); the caller falls back to the admin's manual "Vydat kód" in that case.</summary>
+    public IReadOnlyList<Guid> GetDeviceIdsForEmail(string email)
+    {
+        var normalized = email.Trim().ToLowerInvariant();
+        using var connection = OpenConnection();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT assigned_device_id AS device_id FROM activation_requests WHERE status = 'Approved' AND assigned_device_id IS NOT NULL AND lower(trim(email)) = @email
+            UNION
+            SELECT device_id FROM device_emails WHERE lower(trim(email)) = @email
+            """;
+        command.Parameters.AddWithValue("@email", normalized);
+        var result = new List<Guid>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+            result.Add(Guid.Parse((string)reader["device_id"]));
+        return result;
+    }
+
+    /// <summary>Marks that the auto-push in <see cref="CreatePasswordResetRequest"/> had at least one device to send to — see <see cref="PasswordResetRecord.PushDelivered"/>.</summary>
+    public void MarkPasswordResetPushDelivered(Guid id)
+    {
+        using var connection = OpenConnection();
+        Execute(connection, "UPDATE password_reset_requests SET push_delivered = 1 WHERE id = @id", ("@id", id.ToString()));
     }
 
     /// <summary>Mints a fresh 8-digit code for an open request (the previous one stops working) and returns it once; null when the request is no longer open.</summary>

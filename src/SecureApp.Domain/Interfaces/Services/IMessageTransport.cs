@@ -139,5 +139,8 @@ public interface IMessageTransport
     /// <summary>Raised when the relay says the duty roster ("Kalendář služeb") changed (2026-12-02) — no payload; the subscriber re-fetches over HTTP. Older clients ignore the unknown frame type.</summary>
     event EventHandler? DutyChanged;
 
+    /// <summary>Raised when the relay pushes a one-time password-reset code to this device (2026-12-26) — see <see cref="SecureApp.Domain.ValueObjects.WireFrame.PasswordResetCode"/>'s own remarks for why the code travels in plain text.</summary>
+    event EventHandler<SecureApp.Domain.ValueObjects.PasswordResetCodeReceivedEventArgs>? PasswordResetCodeReceived;
+
     event EventHandler<TransportConnectionState>? ConnectionStateChanged;
 }

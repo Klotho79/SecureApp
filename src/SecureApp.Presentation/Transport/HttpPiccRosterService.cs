@@ -23,27 +23,22 @@ namespace SecureApp.Presentation.Transport;
 /// /picc/roster-pointer) — the real confidentiality boundary for the nurses' names, not merely a
 /// hidden UI card.
 /// </remarks>
-public sealed class HttpPiccRosterService : IPiccRosterService
+public sealed class HttpPiccRosterService : RelayServiceBase, IPiccRosterService
 {
     private const string SharedLibraryKeyVaultKey = "library:shared-key";
     private const string PiccRosterFolder = "PICC";
     private const string PiccRosterTag = "picc-roster";
-    private static readonly JsonSerializerOptions HttpJsonOptions = new(JsonSerializerDefaults.Web);
 
-    private readonly ITransportSettingsRepository _transportSettingsRepository;
-    private readonly ISecureVaultKeyStore _vault;
     private readonly ICryptoService _crypto;
     private readonly IDevicePolicyService _devicePolicyService;
-    private readonly HttpClient _httpClient = RelayHttp.CreateClient(TimeSpan.FromMinutes(2));
 
     public HttpPiccRosterService(
         ITransportSettingsRepository transportSettingsRepository,
         ISecureVaultKeyStore vault,
         ICryptoService crypto,
         IDevicePolicyService devicePolicyService)
+        : base(vault, transportSettingsRepository, TimeSpan.FromMinutes(2))
     {
-        _transportSettingsRepository = transportSettingsRepository ?? throw new ArgumentNullException(nameof(transportSettingsRepository));
-        _vault = vault ?? throw new ArgumentNullException(nameof(vault));
         _crypto = crypto ?? throw new ArgumentNullException(nameof(crypto));
         _devicePolicyService = devicePolicyService ?? throw new ArgumentNullException(nameof(devicePolicyService));
     }
@@ -75,10 +70,10 @@ public sealed class HttpPiccRosterService : IPiccRosterService
         var fileName = $"picc-roster-{DateTime.UtcNow:yyyyMMdd-HHmmss}.xlsx";
         var uploadPath =
             $"library/files?folderPath={Uri.EscapeDataString(PiccRosterFolder)}&fileName={Uri.EscapeDataString(fileName)}&tags={Uri.EscapeDataString(PiccRosterTag)}&contentHash={contentHash}&listed=false";
-        using (var uploadRequest = await CreateRequestAsync(HttpMethod.Post, uploadPath, ct))
+        using (var uploadRequest = await CreateRequestAsync(HttpMethod.Post, uploadPath, null, ct))
         {
             uploadRequest.Content = new ByteArrayContent(wireBytes);
-            using var uploadResponse = await _httpClient.SendAsync(uploadRequest, ct);
+            using var uploadResponse = await Http.SendAsync(uploadRequest, ct);
             if (uploadResponse.StatusCode == HttpStatusCode.Forbidden)
                 throw new InvalidOperationException("Nemáte oprávnění nahrávat rozpis PICC (chybí příznak „PICC tým“).");
             uploadResponse.EnsureSuccessStatusCode();
@@ -86,9 +81,8 @@ public sealed class HttpPiccRosterService : IPiccRosterService
                 ?? throw new InvalidOperationException("Relay vrátil prázdnou odpověď při nahrávání rozpisu.");
 
             // 2. Point the relay at it — picc_team/Admin gate enforced server-side (see Program.cs).
-            using var pointerRequest = await CreateRequestAsync(HttpMethod.Post, "picc/roster-pointer", ct);
-            pointerRequest.Content = JsonContent.Create(new { LibraryFileId = dto.Id }, options: HttpJsonOptions);
-            using var pointerResponse = await _httpClient.SendAsync(pointerRequest, ct);
+            using var pointerRequest = await CreateRequestAsync(HttpMethod.Post, "picc/roster-pointer", new { LibraryFileId = dto.Id }, ct);
+            using var pointerResponse = await Http.SendAsync(pointerRequest, ct);
             if (pointerResponse.StatusCode == HttpStatusCode.Forbidden)
                 throw new InvalidOperationException("Nemáte oprávnění nahrávat rozpis PICC (chybí příznak „PICC tým“).");
             pointerResponse.EnsureSuccessStatusCode();
@@ -105,11 +99,11 @@ public sealed class HttpPiccRosterService : IPiccRosterService
     {
         try
         {
-            var key = await _vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct);
+            var key = await Vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct);
             if (key is null) return null; // no key set up on this device — nothing to decrypt with
 
-            using var request = await CreateRequestAsync(HttpMethod.Get, "picc/status", ct);
-            using var response = await _httpClient.SendAsync(request, ct);
+            using var request = await CreateRequestAsync(HttpMethod.Get, "picc/status", null, ct);
+            using var response = await Http.SendAsync(request, ct);
             if (response.StatusCode == HttpStatusCode.NotFound) return null; // nobody has ever published
 
             response.EnsureSuccessStatusCode();
@@ -133,8 +127,8 @@ public sealed class HttpPiccRosterService : IPiccRosterService
 
     public async Task<PiccRosterSnapshot?> GetFullRosterAsync(CancellationToken ct = default)
     {
-        using var pointerRequest = await CreateRequestAsync(HttpMethod.Get, "picc/roster-pointer", ct);
-        using var pointerResponse = await _httpClient.SendAsync(pointerRequest, ct);
+        using var pointerRequest = await CreateRequestAsync(HttpMethod.Get, "picc/roster-pointer", null, ct);
+        using var pointerResponse = await Http.SendAsync(pointerRequest, ct);
         if (pointerResponse.StatusCode == HttpStatusCode.Forbidden)
             throw new InvalidOperationException("Nemáte oprávnění vidět rozpis PICC (chybí příznak „PICC tým“).");
         if (pointerResponse.StatusCode == HttpStatusCode.NotFound)
@@ -144,8 +138,8 @@ public sealed class HttpPiccRosterService : IPiccRosterService
             ?? throw new InvalidOperationException("Relay vrátil prázdnou odpověď pro ukazatel rozpisu PICC.");
 
         var key = await GetSharedKeyAsync(ct);
-        using var fileRequest = await CreateRequestAsync(HttpMethod.Get, $"library/files/{pointer.LibraryFileId}", ct);
-        using var fileResponse = await _httpClient.SendAsync(fileRequest, ct);
+        using var fileRequest = await CreateRequestAsync(HttpMethod.Get, $"library/files/{pointer.LibraryFileId}", null, ct);
+        using var fileResponse = await Http.SendAsync(fileRequest, ct);
         fileResponse.EnsureSuccessStatusCode();
 
         var wireBytes = await fileResponse.Content.ReadAsByteArrayAsync(ct);
@@ -172,9 +166,8 @@ public sealed class HttpPiccRosterService : IPiccRosterService
         var payload = await _crypto.EncryptWithKeyAsync(Encoding.UTF8.GetBytes(innerJson), Guid.NewGuid(), key, ct);
         var blob = Convert.ToBase64String(SharedKeyWire.Combine(payload.Nonce, payload.AuthTag, payload.CipherText));
 
-        using var request = await CreateRequestAsync(HttpMethod.Post, "picc/status", ct);
-        request.Content = JsonContent.Create(new { ContentBlob = blob }, options: HttpJsonOptions);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Post, "picc/status", new { ContentBlob = blob }, ct);
+        using var response = await Http.SendAsync(request, ct);
         if (response.StatusCode == HttpStatusCode.Forbidden)
             throw new InvalidOperationException("Nemáte oprávnění publikovat stav PICC (chybí příznak „PICC tým“).");
         response.EnsureSuccessStatusCode();
@@ -190,11 +183,8 @@ public sealed class HttpPiccRosterService : IPiccRosterService
     }
 
     private async Task<byte[]> GetSharedKeyAsync(CancellationToken ct)
-        => await _vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct)
+        => await Vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct)
             ?? throw new InvalidOperationException("Nemáte klíč sdílené knihovny — nejprve ho v Nastavení vygenerujte nebo importujte.");
-
-    private Task<HttpRequestMessage> CreateRequestAsync(HttpMethod method, string path, CancellationToken ct)
-        => RelayHttp.CreateAuthorizedRequestAsync(method, path, _transportSettingsRepository, _vault, ct);
 
     private sealed record LibraryFileDto(Guid Id, string FolderPath, string FileName, List<string> Tags, long SizeBytes, Guid UploadedByDeviceId, DateTimeOffset UploadedAtUtc);
     private sealed record PiccStatusDto(string ContentBlob, DateTimeOffset UpdatedAtUtc);

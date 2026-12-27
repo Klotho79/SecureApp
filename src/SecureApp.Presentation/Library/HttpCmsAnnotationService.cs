@@ -16,30 +16,25 @@ namespace SecureApp.Presentation.Library;
 /// ciphertext it cannot read. Per-recipient envelopes (so even other members without access can't decrypt)
 /// are phase 6; until then the relay's visibility rules are the access control.
 /// </remarks>
-public sealed class HttpCmsAnnotationService : ICmsAnnotationService
+public sealed class HttpCmsAnnotationService : RelayServiceBase, ICmsAnnotationService
 {
     private const string SharedLibraryKeyVaultKey = "library:shared-key";
     private const int NonceLength = SharedKeyWire.NonceLength;
     private const int AuthTagLength = SharedKeyWire.AuthTagLength;
-    private static readonly JsonSerializerOptions HttpJsonOptions = new(JsonSerializerDefaults.Web);
 
-    private readonly ITransportSettingsRepository _transportSettingsRepository;
-    private readonly ISecureVaultKeyStore _vault;
     private readonly ICryptoService _crypto;
-    private readonly HttpClient _httpClient = SecureApp.Presentation.Transport.RelayHttp.CreateClient(TimeSpan.FromSeconds(30));
 
     public HttpCmsAnnotationService(ITransportSettingsRepository transportSettingsRepository, ISecureVaultKeyStore vault, ICryptoService crypto)
+        : base(vault, transportSettingsRepository, TimeSpan.FromSeconds(30))
     {
-        _transportSettingsRepository = transportSettingsRepository ?? throw new ArgumentNullException(nameof(transportSettingsRepository));
-        _vault = vault ?? throw new ArgumentNullException(nameof(vault));
         _crypto = crypto ?? throw new ArgumentNullException(nameof(crypto));
     }
 
     public async Task<IReadOnlyList<CmsAnnotationView>> ListAsync(Guid documentId, CancellationToken ct = default)
     {
-        var key = await _vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct);
-        using var request = await CreateAsync(HttpMethod.Get, $"cms/documents/{documentId}/annotations", ct);
-        using var response = await _httpClient.SendAsync(request, ct);
+        var key = await Vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Get, $"cms/documents/{documentId}/annotations", null, ct);
+        using var response = await Http.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
         var dtos = await response.Content.ReadFromJsonAsync<List<AnnotationDto>>(HttpJsonOptions, ct) ?? [];
 
@@ -56,8 +51,8 @@ public sealed class HttpCmsAnnotationService : ICmsAnnotationService
         var key = await RequireKeyAsync(ct);
 
         var blob = await EncryptAsync(JsonSerializer.Serialize(new Body(anchor, text.Trim()), HttpJsonOptions), key, ct);
-        using var request = await CreateAsync(HttpMethod.Post, $"cms/documents/{documentId}/annotations", ct);
-        request.Content = JsonContent.Create(new { Id = Guid.NewGuid(), Audience = audience, RecipientDeviceIds = recipientDeviceIds, BodyBlob = blob }, options: HttpJsonOptions);
+        using var request = await CreateRequestAsync(HttpMethod.Post, $"cms/documents/{documentId}/annotations",
+            new { Id = Guid.NewGuid(), Audience = audience, RecipientDeviceIds = recipientDeviceIds, BodyBlob = blob }, ct);
         return await SendForViewAsync(request, key, ct);
     }
 
@@ -68,32 +63,30 @@ public sealed class HttpCmsAnnotationService : ICmsAnnotationService
         var key = await RequireKeyAsync(ct);
 
         var blob = await EncryptAsync(JsonSerializer.Serialize(new Body(null, text.Trim()), HttpJsonOptions), key, ct);
-        using var request = await CreateAsync(HttpMethod.Post, $"cms/annotations/{annotationId}/replies", ct);
-        request.Content = JsonContent.Create(new { BodyBlob = blob }, options: HttpJsonOptions);
+        using var request = await CreateRequestAsync(HttpMethod.Post, $"cms/annotations/{annotationId}/replies", new { BodyBlob = blob }, ct);
         return await SendForViewAsync(request, key, ct);
     }
 
     public async Task<CmsAnnotationView> ProposeAsync(Guid annotationId, string? note, CancellationToken ct = default)
     {
-        var key = await _vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct);
-        using var request = await CreateAsync(HttpMethod.Post, $"cms/annotations/{annotationId}/propose", ct);
-        request.Content = JsonContent.Create(new { Note = note }, options: HttpJsonOptions);
+        var key = await Vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Post, $"cms/annotations/{annotationId}/propose", new { Note = note }, ct);
         return await SendForViewAsync(request, key, ct);
     }
 
     public async Task<CmsAnnotationView> ModerateAsync(Guid annotationId, string decision, string? note, string? incorporatedInVersionId = null, CancellationToken ct = default)
     {
-        var key = await _vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct);
-        using var request = await CreateAsync(HttpMethod.Post, $"cms/annotations/{annotationId}/moderate", ct);
-        request.Content = JsonContent.Create(new { Decision = decision, Note = note, IncorporatedInVersionId = incorporatedInVersionId }, options: HttpJsonOptions);
+        var key = await Vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Post, $"cms/annotations/{annotationId}/moderate",
+            new { Decision = decision, Note = note, IncorporatedInVersionId = incorporatedInVersionId }, ct);
         return await SendForViewAsync(request, key, ct);
     }
 
     public async Task<IReadOnlyList<CmsPendingAnnotationView>> ListPendingAsync(CancellationToken ct = default)
     {
-        var key = await _vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct);
-        using var request = await CreateAsync(HttpMethod.Get, "cms/annotations/pending", ct);
-        using var response = await _httpClient.SendAsync(request, ct);
+        var key = await Vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Get, "cms/annotations/pending", null, ct);
+        using var response = await Http.SendAsync(request, ct);
         if (response.StatusCode == System.Net.HttpStatusCode.Forbidden) return [];
         response.EnsureSuccessStatusCode();
         var dtos = await response.Content.ReadFromJsonAsync<List<PendingAnnotationDto>>(HttpJsonOptions, ct) ?? [];
@@ -109,8 +102,8 @@ public sealed class HttpCmsAnnotationService : ICmsAnnotationService
 
     public async Task<IReadOnlyList<CmsMyAnnotationView>> ListMyModeratedAsync(CancellationToken ct = default)
     {
-        using var request = await CreateAsync(HttpMethod.Get, "cms/my-annotations", ct);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Get, "cms/my-annotations", null, ct);
+        using var response = await Http.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
         var dtos = await response.Content.ReadFromJsonAsync<List<MyAnnotationDto>>(HttpJsonOptions, ct) ?? [];
         return dtos.Select(d => new CmsMyAnnotationView(d.Id, d.DocumentTitle, d.Moderation, d.UpdatedAtUtc)).ToList();
@@ -118,8 +111,8 @@ public sealed class HttpCmsAnnotationService : ICmsAnnotationService
 
     public async Task DeleteAsync(Guid annotationId, CancellationToken ct = default)
     {
-        using var request = await CreateAsync(HttpMethod.Delete, $"cms/annotations/{annotationId}", ct);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Delete, $"cms/annotations/{annotationId}", null, ct);
+        using var response = await Http.SendAsync(request, ct);
         if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
             throw new InvalidOperationException("Poznámku smí smazat jen její autor nebo admin.");
         response.EnsureSuccessStatusCode();
@@ -127,14 +120,14 @@ public sealed class HttpCmsAnnotationService : ICmsAnnotationService
 
     public async Task SetHiddenAsync(Guid annotationId, bool hidden, CancellationToken ct = default)
     {
-        using var request = await CreateAsync(hidden ? HttpMethod.Put : HttpMethod.Delete, $"cms/annotations/{annotationId}/hide", ct);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestAsync(hidden ? HttpMethod.Put : HttpMethod.Delete, $"cms/annotations/{annotationId}/hide", null, ct);
+        using var response = await Http.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
     }
 
     private async Task<CmsAnnotationView> SendForViewAsync(HttpRequestMessage request, byte[]? key, CancellationToken ct)
     {
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var response = await Http.SendAsync(request, ct);
         if (response.StatusCode == System.Net.HttpStatusCode.Forbidden || response.StatusCode == System.Net.HttpStatusCode.NotFound)
             throw new InvalidOperationException("Tuhle akci teď nelze provést (nemáte oprávnění, nebo už byla vyřízena).");
         response.EnsureSuccessStatusCode();
@@ -159,7 +152,7 @@ public sealed class HttpCmsAnnotationService : ICmsAnnotationService
     private const string Unreadable = "🔒 (nešlo dešifrovat — zkontrolujte klíč sdílené knihovny)";
 
     private async Task<byte[]> RequireKeyAsync(CancellationToken ct) =>
-        await _vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct)
+        await Vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct)
         ?? throw new InvalidOperationException("Chybí klíč sdílené knihovny — poznámky bez něj nejde šifrovat.");
 
     private async Task<string> EncryptAsync(string plaintext, byte[] key, CancellationToken ct)
@@ -184,8 +177,6 @@ public sealed class HttpCmsAnnotationService : ICmsAnnotationService
             return null;
         }
     }
-
-    private Task<HttpRequestMessage> CreateAsync(HttpMethod method, string path, CancellationToken ct) => RelayHttp.CreateAuthorizedRequestAsync(method, path, _transportSettingsRepository, _vault, ct);
 
     /// <summary>Decrypted payload: the anchor only on the annotation itself, null on replies.</summary>
     private sealed record Body(CmsAnchor? Anchor, string Text);

@@ -7,10 +7,12 @@ using SecureApp.Presentation.Infrastructure;
 namespace SecureApp.Presentation.ViewModels;
 
 /// <summary>
-/// Nastavení → Admin → Členové: "Zapomenutá hesla" (2026-12-20, user: "system na obnoveni hesla", identity checked by an
-/// admin-issued one-time code). A member who forgot their PC password asks from the login page; the admin phones them back
-/// (that call is the identity check), taps "Vydat kód" and dictates the 8 digits. The code is shown here once, the relay keeps
-/// only its hash (30 min, 5 tries).
+/// Nastavení → Admin → Členové: "Zapomenutá hesla" (2026-12-20; self-service since 2026-12-26). A member who forgot their PC
+/// password asks from the login page; the relay auto-pushes the code to every device it already has on file for that e-mail
+/// (identity check = "you already have an approved device", not a phone call anymore). This list is now mostly a fallback/audit
+/// view: a request only truly needs the admin when it has no matching device (<see cref="PasswordResetItem.PushDelivered"/>
+/// false) — "Vydat kód" mints a fresh one to dictate by phone, same as the whole original flow. The relay keeps only the
+/// code's hash (30 min, 5 tries).
 /// </summary>
 public sealed partial class SettingsViewModel
 {
@@ -96,7 +98,9 @@ public sealed partial class PasswordResetItem(PasswordResetRequest request) : Ob
     public Guid Id { get; } = request.Id;
     public string ProfileName { get; } = request.ProfileName;
     public string Email { get; } = request.Email;
-    public string CreatedText { get; } = $"Požádal(a) {request.CreatedAtUtc.LocalDateTime:d. M. H:mm}" + (request.CodeIssued ? " · kód už vydán" : string.Empty);
+    public bool PushDelivered { get; } = request.PushDelivered;
+    public string CreatedText { get; } = $"Požádal(a) {request.CreatedAtUtc.LocalDateTime:d. M. H:mm}"
+        + (request.PushDelivered ? " · kód poslán na telefon automaticky" : " · žádné spárované zařízení, zavolejte a vydejte kód");
 
     [ObservableProperty]
     public partial string? CodeText { get; set; }

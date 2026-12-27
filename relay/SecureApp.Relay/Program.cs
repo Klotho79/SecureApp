@@ -934,13 +934,42 @@ bool PasswordResetCallerAllowed(HttpContext http, string? providedSecret)
     return providedBytes.Length == expectedBytes.Length && CryptographicOperations.FixedTimeEquals(providedBytes, expectedBytes);
 }
 
-app.MapPost("/password-reset/request", (PasswordResetRequestBody body, HttpContext http, RelayDatabase db) =>
+// 2026-12-26: self-service — the code is minted right away and pushed over the websocket to every device the relay
+// already has on file for this e-mail (the same device, another of the person's own, or both), instead of waiting
+// on an admin to read it out by phone. db.MarkPasswordResetPushDelivered only records that there was somewhere to
+// send it; it is not a delivery receipt (the recipient device may still be offline — DeliverOrQueueAsync queues for
+// that, same as every other frame kind it carries). The admin's manual "Vydat kód" (below) stays as the fallback,
+// and SyncPasswordResetsAsync on the client only still bothers the admin when PushDelivered is false.
+Task DeliverPasswordResetCodeAsync(Guid recipientId, string profileName, string code, DateTimeOffset expiresAtUtc, RelayDatabase db, ConnectionRegistry registry) =>
+    DeliverOrQueueAsync(recipientId, new WireFrame
+    {
+        Type = "password-reset-code",
+        PasswordResetProfileName = profileName,
+        PasswordResetCode = code,
+        PasswordResetExpiresAtUtc = expiresAtUtc,
+    }, db, registry, "password-reset push");
+
+app.MapPost("/password-reset/request", (PasswordResetRequestBody body, HttpContext http, RelayDatabase db, ConnectionRegistry registry) =>
 {
     if (!PasswordResetCallerAllowed(http, body.AppBuildSecret)) return Results.Unauthorized();
     if (string.IsNullOrWhiteSpace(body.Email) || string.IsNullOrWhiteSpace(body.ProfileName))
         return Results.BadRequest("Email and ProfileName are required.");
 
     var id = db.CreatePasswordResetRequest(body.Email, body.ProfileName);
+    if (id is { } requestId && db.IssuePasswordResetCode(requestId) is { } issued)
+    {
+        var targets = db.GetDeviceIdsForEmail(body.Email);
+        if (targets.Count > 0)
+        {
+            db.MarkPasswordResetPushDelivered(requestId);
+            var profileName = body.ProfileName.Trim();
+            _ = Task.Run(async () =>
+            {
+                foreach (var target in targets)
+                    await DeliverPasswordResetCodeAsync(target, profileName, issued.Code, issued.ExpiresAtUtc, db, registry);
+            });
+        }
+    }
     return Results.Ok(new PasswordResetRequestResponse(id ?? Guid.NewGuid()));
 });
 
@@ -960,7 +989,7 @@ app.MapGet("/admin/password-resets", (HttpRequest request, RelayDatabase db) =>
 {
     if (!IsAdminAuthorizedOrAdminDevice(request, adminSecret, db))
         return Results.Unauthorized();
-    return Results.Ok(db.GetOpenPasswordResets().Select(r => new PasswordResetSummary(r.Id, r.Email, r.ProfileName, r.CreatedAtUtc, r.CodeIssued)).ToList());
+    return Results.Ok(db.GetOpenPasswordResets().Select(r => new PasswordResetSummary(r.Id, r.Email, r.ProfileName, r.CreatedAtUtc, r.CodeIssued, r.PushDelivered)).ToList());
 });
 
 app.MapPost("/admin/password-resets/{id:guid}/issue", (Guid id, HttpRequest request, RelayDatabase db) =>
@@ -1080,12 +1109,7 @@ app.MapPost("/admin/announcements", (HttpRequest request, CreateAnnouncementRequ
     var created = db.CreateAnnouncement(title, text, body.Level, validFor);
 
     var frameJson = RelayProtocol.Serialize(new WireFrame { Type = "announcements-changed" });
-    var targets = db.ListAllDeviceIds();
-    _ = Task.Run(async () =>
-    {
-        foreach (var target in targets)
-            await registry.TrySendAsync(target, frameJson);
-    });
+    BroadcastFireAndForget(registry, frameJson, db.ListAllDeviceIds());
     return Results.Ok(new AnnouncementDto(created.Id, created.Title, created.Body, created.Level, created.CreatedAtUtc));
 });
 
@@ -1821,12 +1845,7 @@ void MapOpicentrumBoard(
         // local copy is refreshed in the background and opening the board never waits on a round trip.
         // Fire-and-forget: a failed/missed notification only means that device re-fetches on its next open.
         var frameJson = RelayProtocol.Serialize(new WireFrame { Type = "board-changed", Board = board });
-        _ = Task.Run(async () =>
-        {
-            foreach (var id in registry.ConnectedDeviceIds())
-                if (id != deviceId && IsAdminOrModifier(db, id))
-                    await registry.TrySendAsync(id, frameJson);
-        });
+        BroadcastFireAndForget(registry, frameJson, registry.ConnectedDeviceIds().Where(id => id != deviceId && IsAdminOrModifier(db, id)));
         return Results.NoContent();
     });
 
@@ -1868,12 +1887,7 @@ static IResult DutyResultToHttp(DutyResult result) => result switch
 void PushDutyChanged(RelayDatabase db, ConnectionRegistry registry, Guid exceptDeviceId)
 {
     var frameJson = RelayProtocol.Serialize(new WireFrame { Type = "duty-changed" });
-    _ = Task.Run(async () =>
-    {
-        foreach (var id in registry.ConnectedDeviceIds())
-            if (id != exceptDeviceId)
-                await registry.TrySendAsync(id, frameJson);
-    });
+    BroadcastFireAndForget(registry, frameJson, registry.ConnectedDeviceIds().Where(id => id != exceptDeviceId));
 }
 
 app.MapGet("/duty/calendar", (HttpRequest request, RelayDatabase db) =>
@@ -2838,28 +2852,6 @@ app.Map("/ws", async (HttpContext context, RelayDatabase db, ConnectionRegistry 
     await RelayProtocol.SendFrameAsync(socket, new WireFrame { Type = "authResult", Success = true }, ct);
     registry.Add(deviceId, socket);
 
-    async Task DeliverOrQueueAsync(Guid recipientId, WireFrame deliverFrame)
-    {
-        var json = RelayProtocol.Serialize(deliverFrame);
-        if (await registry.TrySendAsync(recipientId, json))
-            return;
-
-        // Not connected (or the live send failed) → the outbox, unless the recipient does not exist at
-        // all: such a frame can never be delivered and would only pile up (2026-10-23).
-        if (!db.DeviceExists(recipientId))
-            return;
-
-        // A newer invite makes the sender's still-queued older ones for this recipient obsolete.
-        if (deliverFrame.Type == "pairing-deliver" && deliverFrame.SenderDeviceId is { } inviteSender)
-            db.SupersedeQueuedPairingFrames(recipientId, inviteSender);
-
-        db.EnqueueOutbox(recipientId, json);
-
-        // Queued although the recipient is registered as connected = its connection is dead in practice. Drop it (after
-        // queueing, so the frame is there when the app reconnects and the outbox is flushed).
-        registry.RecoverStaleConnection(recipientId, "live delivery");
-    }
-
     try
     {
         // Flush anything queued while this device was offline, oldest first. A frame leaves the
@@ -2880,11 +2872,11 @@ app.Map("/ws", async (HttpContext context, RelayDatabase db, ConnectionRegistry 
             // Live delivery when the recipient is connected, otherwise (or if the live send fails)
             // the outbox — never dropped. No ACK protocol in this pass, see WireFrame's remarks.
             if (frame is { Type: "send", RecipientDeviceId: { } recipientId, Envelope: not null })
-                await DeliverOrQueueAsync(recipientId, new WireFrame { Type = "deliver", SenderDeviceId = deviceId, Envelope = frame.Envelope });
+                await DeliverOrQueueAsync(recipientId, new WireFrame { Type = "deliver", SenderDeviceId = deviceId, Envelope = frame.Envelope }, db, registry, "live delivery");
             else if (frame is { Type: "pairing", RecipientDeviceId: { } pairingRecipientId, PairingInviteBlob: not null })
-                await DeliverOrQueueAsync(pairingRecipientId, new WireFrame { Type = "pairing-deliver", SenderDeviceId = deviceId, PairingInviteBlob = frame.PairingInviteBlob });
+                await DeliverOrQueueAsync(pairingRecipientId, new WireFrame { Type = "pairing-deliver", SenderDeviceId = deviceId, PairingInviteBlob = frame.PairingInviteBlob }, db, registry, "live delivery");
             else if (frame is { Type: "group-invite", RecipientDeviceId: { } groupInviteRecipientId, GroupInviteBlob: not null })
-                await DeliverOrQueueAsync(groupInviteRecipientId, new WireFrame { Type = "group-invite-deliver", SenderDeviceId = deviceId, GroupInviteBlob = frame.GroupInviteBlob });
+                await DeliverOrQueueAsync(groupInviteRecipientId, new WireFrame { Type = "group-invite-deliver", SenderDeviceId = deviceId, GroupInviteBlob = frame.GroupInviteBlob }, db, registry, "live delivery");
         }
     }
     finally
@@ -3005,6 +2997,47 @@ static async Task WriteFileAtomicAsync(string path, Func<Stream, Task> write)
 /// <summary>Admin or Modifier (device_policy role 0/1) — the gate for notice-board posts, the Opicentrum boards, room-status options and CMS editor assignment.</summary>
 static bool IsAdminOrModifier(RelayDatabase db, Guid deviceId) => db.GetDevicePolicy(deviceId)?.Role is 0 or 1;
 
+/// <summary>
+/// Delivers a frame live if the recipient is connected right now, otherwise queues it in the outbox for its next
+/// connect — never dropped, unless the recipient device doesn't exist at all (it can never come back to collect it,
+/// see 2026-10-23 note below). Shared (2026-12-26) by the /ws relay loop (every "deliver"/"pairing-deliver"/"group-
+/// invite-deliver" frame) and the password-reset code push; <paramref name="reason"/> only labels the stale-connection
+/// recovery that follows a failed live send.
+/// </summary>
+static async Task DeliverOrQueueAsync(Guid recipientId, WireFrame frame, RelayDatabase db, ConnectionRegistry registry, string reason)
+{
+    var json = RelayProtocol.Serialize(frame);
+    if (await registry.TrySendAsync(recipientId, json))
+        return;
+
+    // Not connected (or the live send failed) → the outbox, unless the recipient does not exist at
+    // all: such a frame can never be delivered and would only pile up (2026-10-23).
+    if (!db.DeviceExists(recipientId))
+        return;
+
+    // A newer invite makes the sender's still-queued older ones for this recipient obsolete.
+    if (frame.Type == "pairing-deliver" && frame.SenderDeviceId is { } inviteSender)
+        db.SupersedeQueuedPairingFrames(recipientId, inviteSender);
+
+    db.EnqueueOutbox(recipientId, json);
+
+    // Queued although the recipient is registered as connected = its connection is dead in practice. Drop it (after
+    // queueing, so the frame is there when the app reconnects and the outbox is flushed).
+    registry.RecoverStaleConnection(recipientId, reason);
+}
+
+/// <summary>Fire-and-forget: pushes <paramref name="json"/> to every device in <paramref name="targets"/> that happens to be
+/// connected right now. A missed/offline device only means it re-fetches on its next open or poll — the same semantics every
+/// "*-changed" nudge already had before this was pulled out into one place (2026-12-26).</summary>
+static void BroadcastFireAndForget(ConnectionRegistry registry, string json, IEnumerable<Guid> targets)
+{
+    _ = Task.Run(async () =>
+    {
+        foreach (var target in targets)
+            await registry.TrySendAsync(target, json);
+    });
+}
+
 /// <summary>A plain group is managed by the founder's person (any of their devices) or an Admin/Modifier.</summary>
 static bool CanManagePlainChat(RelayDatabase db, PlainChatRecord chat, Guid deviceId, IReadOnlySet<Guid> callerDevices)
     => callerDevices.Contains(chat.CreatedByDeviceId) || IsAdminOrModifier(db, deviceId);
@@ -3037,11 +3070,7 @@ static void PushPlainChatChanged(RelayDatabase db, ConnectionRegistry registry, 
             targets.Add(memberDevice);
     targets.Remove(except);
     var frameJson = RelayProtocol.Serialize(new WireFrame { Type = "plain-chat-changed", PlainChatId = chatId });
-    _ = Task.Run(async () =>
-    {
-        foreach (var target in targets)
-            await registry.TrySendAsync(target, frameJson);
-    });
+    BroadcastFireAndForget(registry, frameJson, targets);
 }
 
 static PlainMessageDto ToPlainMessageDto(PlainMessageRecord message, IReadOnlyDictionary<Guid, string> names, IReadOnlySet<Guid> callerDevices) =>

@@ -84,6 +84,7 @@ public sealed class WebSocketMessageTransport : IMessageTransport, IAsyncDisposa
     public event EventHandler<Guid>? PlainChatChanged;
     public event EventHandler? AnnouncementsChanged;
     public event EventHandler? DutyChanged;
+    public event EventHandler<PasswordResetCodeReceivedEventArgs>? PasswordResetCodeReceived;
     public event EventHandler<TransportConnectionState>? ConnectionStateChanged;
 
     public WebSocketMessageTransport(ISecureVaultKeyStore vault, IServiceScopeFactory scopeFactory)
@@ -541,6 +542,10 @@ public sealed class WebSocketMessageTransport : IMessageTransport, IAsyncDisposa
         else if (frame is { Type: "duty-changed" })
         {
             DutyChanged?.Invoke(this, EventArgs.Empty);
+        }
+        else if (frame is { Type: "password-reset-code", PasswordResetProfileName: { } prProfileName, PasswordResetCode: { } prCode, PasswordResetExpiresAtUtc: { } prExpires })
+        {
+            PasswordResetCodeReceived?.Invoke(this, new PasswordResetCodeReceivedEventArgs(prProfileName, prCode, prExpires));
         }
     }
 

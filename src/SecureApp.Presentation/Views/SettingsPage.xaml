@@ -959,7 +959,8 @@
                     </VerticalStackLayout>
                 </Border>
 
-                <!-- Zapomenutá hesla (2026-12-20) — admin vydá jednorázový kód a nadiktuje ho; see SettingsViewModel.PasswordResets. -->
+                <!-- Zapomenutá hesla (2026-12-20; self-service od 2026-12-26) — relay sám pošle kód na spárovaný telefon; tahle karta je
+                     teď záložní/audit: "Vydat kód" a telefonát se hodí jen tomu, u koho relay žádné zařízení nenašel. See SettingsViewModel.PasswordResets. -->
                 <Border Style="{StaticResource CardBorder}">
                     <VerticalStackLayout Spacing="8">
                         <Grid ColumnDefinitions="*,Auto">
@@ -967,7 +968,7 @@
                             <Button Grid.Column="1" Text="⟳" Style="{StaticResource SecondaryButton}" Padding="10,2" MinimumHeightRequest="30" Command="{Binding LoadPasswordResetsCommand}" />
                         </Grid>
                         <Label Text="Nikdo nežádá o obnovu hesla." IsVisible="{Binding HasNoPasswordResets}" FontSize="9.5" TextColor="Gray" />
-                        <Label Text="Nejdřív člověka zavolejte zpátky a ověřte, že je to opravdu on. Potom vydejte kód a nadiktujte mu ho — platí 30 minut a nejde použít dvakrát." IsVisible="{Binding HasPasswordResets}" FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
+                        <Label Text="Kód se posílá automaticky na spárovaný telefon. Sem patří jen ti, u koho žádné takové zařízení nenašel — nejdřív je zavolejte zpátky a ověřte, že jsou to opravdu oni, pak vydejte kód a nadiktujte ho." IsVisible="{Binding HasPasswordResets}" FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
                         <VerticalStackLayout BindableLayout.ItemsSource="{Binding PasswordResets}" Spacing="8">
                             <BindableLayout.ItemTemplate>
                                 <DataTemplate x:DataType="vm:PasswordResetItem">

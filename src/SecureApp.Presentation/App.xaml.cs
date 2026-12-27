@@ -165,6 +165,17 @@ public partial class App : Application
 			// Admin/Modifier devices refresh their local xlsx copy.
 			transport.DutyChanged += (_, _) =>
 				IPlatformApplication.Current?.Services.GetService<Duty.DutyCalendarService>()?.OnRelayChanged();
+
+			// 2026-12-26 self-service password reset: the relay pushes the one-time code straight to this device
+			// (or another of the same person's) the moment anyone asks for a reset on this e-mail — see
+			// WireFrame.PasswordResetCode's remarks for why it travels in plain text. Subscribed for the app's
+			// whole lifetime, same as every other always-on handler here, since it must reach the person
+			// regardless of what screen (if any) happens to be open when it arrives.
+			transport.PasswordResetCodeReceived += (_, e) =>
+			{
+				if (IPlatformApplication.Current?.Services is { } prServices)
+					_ = OnPasswordResetCodeReceivedAsync(prServices, e.ProfileName, e.Code, e.ExpiresAtUtc);
+			};
 		}
 
 		// 2026-09-07: two rounds of direct user feedback, both pointing the same direction — the
@@ -1635,7 +1646,7 @@ public partial class App : Application
 			var notified = prefs.Get(PasswordResetsNotifiedPreferenceKey, string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
 			var notifications = scope.ServiceProvider.GetRequiredService<INotificationRepository>();
 			var native = services.GetService<INativeNotificationService>();
-			foreach (var request in pending.Where(r => !r.CodeIssued && !notified.Contains(r.Id.ToString("N"))))
+			foreach (var request in pending.Where(r => !r.PushDelivered && !notified.Contains(r.Id.ToString("N"))))
 				await NotificationPublisher.PublishPasswordResetRequestAsync(notifications, request.ProfileName, request.Email, native);
 
 			prefs.Set(PasswordResetsNotifiedPreferenceKey, string.Join(',', pending.Select(r => r.Id.ToString("N"))));
@@ -1643,6 +1654,36 @@ public partial class App : Application
 		catch (Exception ex)
 		{
 			AppLog.Warning(nameof(SyncPasswordResetsAsync), "checking password reset requests failed", ex);
+		}
+	}
+
+	/// <summary>
+	/// This device is a push target for a password-reset code (2026-12-26, see <c>IMessageTransport.PasswordResetCodeReceived</c>'s
+	/// subscription above). Persisting it as a normal Notification Hub row needs a profile's own vault open, which may not be
+	/// true right now (e.g. this device is sitting at the profile picker) — the native OS notification is the part that must
+	/// never be skipped, so it still goes out even when persisting fails.
+	/// </summary>
+	private static async Task OnPasswordResetCodeReceivedAsync(IServiceProvider services, string profileName, string code, DateTimeOffset expiresAtUtc)
+	{
+		var native = services.GetService<INativeNotificationService>();
+		try
+		{
+			using var scope = services.CreateScope();
+			var notifications = scope.ServiceProvider.GetRequiredService<INotificationRepository>();
+			await NotificationPublisher.PublishPasswordResetCodeAsync(notifications, profileName, code, expiresAtUtc, native);
+		}
+		catch (Exception ex)
+		{
+			AppLog.Warning(nameof(OnPasswordResetCodeReceivedAsync), "persisting the password-reset push failed, falling back to a bare OS notification", ex);
+			try
+			{
+				var formatted = code.Length == 8 ? $"{code[..4]} {code[4..]}" : code;
+				native?.ShowNotification(Guid.NewGuid(), "Obnova hesla", $"Kód pro {profileName}: {formatted} — platí do {expiresAtUtc.LocalDateTime:H:mm}.", true);
+			}
+			catch
+			{
+				// Best-effort — see class-level remarks on every other sweep in this file.
+			}
 		}
 	}
 

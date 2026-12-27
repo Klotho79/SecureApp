@@ -5,11 +5,13 @@ using System.Text.Json;
 namespace SecureApp.Presentation.Transport;
 
 /// <summary>
-/// 2026-12-20, user: "system na obnoveni hesla" with an admin-issued one-time code. The Windows login page asks the relay for a
+/// 2026-12-20, user: "system na obnoveni hesla"; self-service since 2026-12-26. The Windows login page asks the relay for a
 /// reset BEFORE any profile (and therefore any device credential) exists, so this is static and unauthenticated like
 /// <see cref="Invitations.PersonInvitePublicLookup"/>; the relay applies the same app-build gate it uses for activation requests.
-/// Flow: <see cref="RequestAsync"/> -> an admin sees the request in Nastavení → Admin and dictates a code by phone ->
-/// <see cref="VerifyAsync"/> consumes the code -> the login page sets the new password.
+/// Flow: <see cref="RequestAsync"/> -> the relay mints the code and pushes it straight to every device it has on file for that
+/// e-mail (<see cref="SecureApp.Domain.Interfaces.Services.IMessageTransport.PasswordResetCodeReceived"/> on the receiving end) ->
+/// <see cref="VerifyAsync"/> consumes the code -> the login page sets the new password. An admin dictating the code by phone is
+/// only the fallback for a device with no matching e-mail on file.
 /// </summary>
 internal static class PasswordResetClient
 {
