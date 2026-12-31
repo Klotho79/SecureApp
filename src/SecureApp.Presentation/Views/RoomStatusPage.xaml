@@ -12,7 +12,7 @@
         <VerticalStackLayout Padding="16" Spacing="12">
 
             <controls:DelayedActivityIndicator IsBusy="{Binding IsLoading}" HorizontalOptions="Center" />
-            <Label Text="Žádná pracoviště v katalogu." FontSize="9.5" TextColor="Gray" IsVisible="{Binding HasNoRoomStatus}" />
+            <Label Text="Žádná pracoviště v katalogu." Style="{StaticResource EmptyStateLabel}" IsVisible="{Binding HasNoRoomStatus}" />
 
             <VerticalStackLayout Spacing="6" BindableLayout.ItemsSource="{Binding RoomStatusRows}">
                 <BindableLayout.ItemTemplate>
@@ -62,7 +62,7 @@
                                                 </DataTrigger>
                                             </Border.Triggers>
                                         </Border>
-                                        <Label Text="— bez stavu —" FontSize="9.5" TextColor="Gray" HorizontalOptions="End" IsVisible="{Binding HasNoSavedStatus}" />
+                                        <Label Text="— bez stavu —" Style="{StaticResource EmptyStateLabel}" HorizontalOptions="End" IsVisible="{Binding HasNoSavedStatus}" />
                                     </VerticalStackLayout>
                                 </Grid>
 

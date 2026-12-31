@@ -3,7 +3,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using SecureApp.Domain.Entities;
 using SecureApp.Domain.Enums;
@@ -17,24 +16,23 @@ namespace SecureApp.Presentation.Library;
 /// <inheritdoc cref="ISharedLibraryService"/>
 /// <remarks>
 /// Lives in Presentation (not Data) for the same reason <see cref="WebSocketMessageTransport"/>
-/// does — needs <c>HttpClient</c> + relay endpoint/device-identity configuration — even though
-/// nothing in this class is actually MAUI-specific.
+/// does — needs <c>HttpClient</c> + relay endpoint/device-identity configuration, via the shared
+/// <see cref="RelayServiceBase"/>.
 ///
 /// Wire format for a library file's encrypted bytes: <c>Nonce (12) + AuthTag (16) + CipherText</c>
 /// concatenated into one opaque blob — the relay only ever stores/serves this verbatim, it never
 /// parses it. Fixed-length GCM nonce/tag sizes match <c>BouncyCastleCryptoService</c>'s own
 /// constants throughout this codebase.
 /// </remarks>
-public sealed class HttpSharedLibraryService : ISharedLibraryService
+public sealed class HttpSharedLibraryService : RelayServiceBase, ISharedLibraryService
 {
     private const string SharedLibraryKeyVaultKey = "library:shared-key";
 
-    private static readonly JsonSerializerOptions HttpJsonOptions = new(JsonSerializerDefaults.Web);
-
     private readonly ICryptoService _crypto;
-    private readonly ISecureVaultKeyStore _vault;
-    private readonly ITransportSettingsRepository _transportSettingsRepository;
     private readonly IServiceScopeFactory _scopeFactory;
+
+    /// <summary>Response header on GET library/files/{id}: "none" = the body is the plain file (see DownloadDecryptedAsync).</summary>
+    public const string PlainContentHeader = "X-Library-Encryption";
 
     // HttpClient's own default Timeout (100s) is sized for ordinary API calls, not for uploading/
     // downloading a real document over a slow connection — this app is explicitly meant to be
@@ -43,30 +41,24 @@ public sealed class HttpSharedLibraryService : ISharedLibraryService
     // longer than 100 seconds without anything being actually wrong. 5 minutes is a generous margin
     // for a document-sized file even on a slow cellular connection, not an attempt to support
     // arbitrarily large transfers.
-    private readonly HttpClient _httpClient = SecureApp.Presentation.Transport.RelayHttp.CreateClient(TimeSpan.FromMinutes(5));
-
-    /// <summary>Response header on GET library/files/{id}: "none" = the body is the plain file (see DownloadDecryptedAsync).</summary>
-    public const string PlainContentHeader = "X-Library-Encryption";
-
     public HttpSharedLibraryService(
         ICryptoService crypto,
         ISecureVaultKeyStore vault,
         ITransportSettingsRepository transportSettingsRepository,
         IServiceScopeFactory scopeFactory)
+        : base(vault, transportSettingsRepository, TimeSpan.FromMinutes(5))
     {
         _crypto = crypto ?? throw new ArgumentNullException(nameof(crypto));
-        _vault = vault ?? throw new ArgumentNullException(nameof(vault));
-        _transportSettingsRepository = transportSettingsRepository ?? throw new ArgumentNullException(nameof(transportSettingsRepository));
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
     }
 
     public async Task<bool> HasSharedKeyAsync(CancellationToken ct = default)
-        => await _vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct) is not null;
+        => await Vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct) is not null;
 
     public async Task<string> GenerateSharedKeyAsync(CancellationToken ct = default)
     {
         var key = RandomNumberGenerator.GetBytes(32);
-        await _vault.StoreSecretAsync(SharedLibraryKeyVaultKey, key, ct);
+        await Vault.StoreSecretAsync(SharedLibraryKeyVaultKey, key, ct);
         return Convert.ToBase64String(key);
     }
 
@@ -85,12 +77,12 @@ public sealed class HttpSharedLibraryService : ISharedLibraryService
         if (key.Length != 32)
             throw new InvalidOperationException("Tohle nevypadá jako platný klíč sdílené knihovny (špatná délka).");
 
-        await _vault.StoreSecretAsync(SharedLibraryKeyVaultKey, key, ct);
+        await Vault.StoreSecretAsync(SharedLibraryKeyVaultKey, key, ct);
     }
 
     public async Task<string> ExportSharedKeyAsync(CancellationToken ct = default)
     {
-        var key = await _vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct)
+        var key = await Vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct)
             ?? throw new InvalidOperationException("Na tomto zařízení zatím není nastavený žádný klíč sdílené knihovny.");
         return Convert.ToBase64String(key);
     }
@@ -109,17 +101,18 @@ public sealed class HttpSharedLibraryService : ISharedLibraryService
         var wireBytes = SharedKeyWire.Combine(payload.Nonce, payload.AuthTag, payload.CipherText);
         var contentHash = Convert.ToHexStringLower(SHA256.HashData(wireBytes));
 
-        var endpoint = await GetHttpEndpointAsync(ct);
         var tagsParam = string.Join(",", tags ?? []);
         // listed=false -> a private chat attachment: same encrypted storage, but hidden from the library
         // browser (2026-09-14). Only send the flag when private, so the default stays a normal upload.
         var listedParam = listed ? string.Empty : "&listed=false";
-        var uri = new Uri(endpoint,
-            $"library/files?folderPath={Uri.EscapeDataString(folderPath ?? string.Empty)}&fileName={Uri.EscapeDataString(fileName)}&tags={Uri.EscapeDataString(tagsParam)}&contentHash={contentHash}{listedParam}");
+        var path = $"library/files?folderPath={Uri.EscapeDataString(folderPath ?? string.Empty)}&fileName={Uri.EscapeDataString(fileName)}&tags={Uri.EscapeDataString(tagsParam)}&contentHash={contentHash}{listedParam}";
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, uri) { Content = new ByteArrayContent(wireBytes) };
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
+        // Raw-bytes body, not JSON — CreateRequestAsync only attaches a JSON body, so this request is
+        // built directly against the same endpoint-resolution + device-auth helpers it uses internally.
+        var endpoint = await RelayHttp.GetHttpEndpointAsync(TransportSettings, ct);
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(endpoint, path)) { Content = new ByteArrayContent(wireBytes) };
+        await RelayHttp.AddDeviceAuthAsync(request, TransportSettings, Vault, ct);
+        using var response = await Http.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
 
         var dto = await response.Content.ReadFromJsonAsync<LibraryFileDto>(HttpJsonOptions, ct)
@@ -129,16 +122,8 @@ public sealed class HttpSharedLibraryService : ISharedLibraryService
 
     public async Task<IReadOnlyList<SharedLibraryFileSummary>> SearchAsync(string? query = null, string? folderPath = null, string? tag = null, CancellationToken ct = default)
     {
-        var endpoint = await GetHttpEndpointAsync(ct);
-        var uri = new Uri(endpoint,
-            $"library/files?query={Uri.EscapeDataString(query ?? string.Empty)}&folderPath={Uri.EscapeDataString(folderPath ?? string.Empty)}&tag={Uri.EscapeDataString(tag ?? string.Empty)}");
-
-        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
-        response.EnsureSuccessStatusCode();
-
-        var dtos = await response.Content.ReadFromJsonAsync<List<LibraryFileDto>>(HttpJsonOptions, ct) ?? [];
+        var path = $"library/files?query={Uri.EscapeDataString(query ?? string.Empty)}&folderPath={Uri.EscapeDataString(folderPath ?? string.Empty)}&tag={Uri.EscapeDataString(tag ?? string.Empty)}";
+        var dtos = await GetJsonAsync<List<LibraryFileDto>>(path, ct) ?? [];
         return dtos.Select(ToSummary).ToList();
     }
 
@@ -169,12 +154,8 @@ public sealed class HttpSharedLibraryService : ISharedLibraryService
 
     public async Task<(byte[] Content, string FileName)> DownloadDecryptedAsync(Guid libraryFileId, CancellationToken ct = default)
     {
-        var endpoint = await GetHttpEndpointAsync(ct);
-        var uri = new Uri(endpoint, $"library/files/{libraryFileId}");
-
-        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Get, $"library/files/{libraryFileId}", null, ct);
+        using var response = await Http.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
 
         var fileName = response.Headers.TryGetValues("X-File-Name", out var fileNameValues)
@@ -208,27 +189,15 @@ public sealed class HttpSharedLibraryService : ISharedLibraryService
 
     public async Task DeleteAsync(Guid libraryFileId, CancellationToken ct = default)
     {
-        var endpoint = await GetHttpEndpointAsync(ct);
-        var uri = new Uri(endpoint, $"library/files/{libraryFileId}");
-
-        using var request = new HttpRequestMessage(HttpMethod.Delete, uri);
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
-        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        using var request = await CreateRequestAsync(HttpMethod.Delete, $"library/files/{libraryFileId}", null, ct);
+        using var response = await Http.SendAsync(request, ct);
+        if (response.StatusCode == HttpStatusCode.NotFound)
             throw new InvalidOperationException("soubor už v knihovně není, nebo ho smí smazat jen Admin, Modifier či ten, kdo ho nahrál.");
         response.EnsureSuccessStatusCode();
     }
 
     public async Task PublishToLibraryAsync(Guid libraryFileId, string? folderPath = null, CancellationToken ct = default)
-    {
-        var endpoint = await GetHttpEndpointAsync(ct);
-        var uri = new Uri(endpoint, $"library/files/{libraryFileId}/publish?folderPath={Uri.EscapeDataString(folderPath ?? string.Empty)}");
-
-        using var request = new HttpRequestMessage(HttpMethod.Post, uri);
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
-        response.EnsureSuccessStatusCode();
-    }
+        => await SendOrThrowAsync(HttpMethod.Post, $"library/files/{libraryFileId}/publish?folderPath={Uri.EscapeDataString(folderPath ?? string.Empty)}", null, ct);
 
     // --- Library sub-categories + links (2026-10-02) — see LibrarySubcategorySummary's own remarks.
     // Plain JSON over the ordinary device-authed HTTP channel, same shape as directory/contacts —
@@ -236,15 +205,8 @@ public sealed class HttpSharedLibraryService : ISharedLibraryService
 
     public async Task<LibrarySubcategorySummary> CreateSubcategoryAsync(string parentCategory, string name, CancellationToken ct = default)
     {
-        var endpoint = await GetHttpEndpointAsync(ct);
-        var uri = new Uri(endpoint, "library/subcategories");
-
-        using var request = new HttpRequestMessage(HttpMethod.Post, uri)
-        {
-            Content = JsonContent.Create(new { ParentCategory = parentCategory, Name = name }, options: HttpJsonOptions)
-        };
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Post, "library/subcategories", new { ParentCategory = parentCategory, Name = name }, ct);
+        using var response = await Http.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
 
         var dto = await response.Content.ReadFromJsonAsync<LibrarySubcategoryDto>(HttpJsonOptions, ct)
@@ -254,73 +216,40 @@ public sealed class HttpSharedLibraryService : ISharedLibraryService
 
     public async Task<IReadOnlyList<LibrarySubcategorySummary>> ListSubcategoriesAsync(string parentCategory, CancellationToken ct = default)
     {
-        var endpoint = await GetHttpEndpointAsync(ct);
-        var uri = new Uri(endpoint, $"library/subcategories?parent={Uri.EscapeDataString(parentCategory)}");
-
-        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
-        response.EnsureSuccessStatusCode();
-
-        var dtos = await response.Content.ReadFromJsonAsync<List<LibrarySubcategoryDto>>(HttpJsonOptions, ct) ?? [];
+        var dtos = await GetJsonAsync<List<LibrarySubcategoryDto>>($"library/subcategories?parent={Uri.EscapeDataString(parentCategory)}", ct) ?? [];
         return dtos.Select(ToSubcategorySummary).ToList();
     }
 
     public async Task DeleteSubcategoryAsync(Guid id, CancellationToken ct = default)
     {
-        var endpoint = await GetHttpEndpointAsync(ct);
-        var uri = new Uri(endpoint, $"library/subcategories/{id}");
-
-        using var request = new HttpRequestMessage(HttpMethod.Delete, uri);
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Delete, $"library/subcategories/{id}", null, ct);
+        using var response = await Http.SendAsync(request, ct);
         // 2026-11-18: only an empty branch may go, and only for Admin/Modifier/Redaktor (or whoever created it).
-        if (response.StatusCode == System.Net.HttpStatusCode.Conflict)
+        if (response.StatusCode == HttpStatusCode.Conflict)
             throw new InvalidOperationException("větev není prázdná — nejdřív z ní přesuňte soubory, odkazy a podkategorie.");
-        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        if (response.StatusCode == HttpStatusCode.NotFound)
             throw new InvalidOperationException("větev už neexistuje, nebo ji smí smazat jen Admin, Modifier, Redaktor či ten, kdo ji založil.");
         response.EnsureSuccessStatusCode();
     }
 
     public async Task<IReadOnlyList<Guid>> ListRemovedAsync(CancellationToken ct = default)
-    {
-        var endpoint = await GetHttpEndpointAsync(ct);
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(endpoint, "library/removed"));
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
-        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
-            return []; // a relay from before 2026-11-18
-        response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<List<Guid>>(HttpJsonOptions, ct) ?? [];
-    }
+        => await GetJsonAsync<List<Guid>>("library/removed", ct, notFoundAsDefault: true) ?? []; // a relay from before 2026-11-18
 
     public async Task MoveFileAsync(Guid libraryFileId, string folderPath, CancellationToken ct = default)
     {
-        var endpoint = await GetHttpEndpointAsync(ct);
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(endpoint, $"library/files/{libraryFileId}/move"))
-        {
-            Content = JsonContent.Create(new { FolderPath = folderPath }, options: HttpJsonOptions),
-        };
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
-        if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
+        using var request = await CreateRequestAsync(HttpMethod.Post, $"library/files/{libraryFileId}/move", new { FolderPath = folderPath }, ct);
+        using var response = await Http.SendAsync(request, ct);
+        if (response.StatusCode == HttpStatusCode.Forbidden)
             throw new InvalidOperationException("přesouvat materiály smí jen Admin, Modifier nebo Redaktor.");
-        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        if (response.StatusCode == HttpStatusCode.NotFound)
             throw new InvalidOperationException("soubor už v knihovně není.");
         response.EnsureSuccessStatusCode();
     }
 
     public async Task<LibraryLinkSummary> CreateLinkAsync(Guid subcategoryId, string title, string url, CancellationToken ct = default)
     {
-        var endpoint = await GetHttpEndpointAsync(ct);
-        var uri = new Uri(endpoint, "library/links");
-
-        using var request = new HttpRequestMessage(HttpMethod.Post, uri)
-        {
-            Content = JsonContent.Create(new { SubcategoryId = subcategoryId, Title = title, Url = url }, options: HttpJsonOptions)
-        };
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Post, "library/links", new { SubcategoryId = subcategoryId, Title = title, Url = url }, ct);
+        using var response = await Http.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
 
         var dto = await response.Content.ReadFromJsonAsync<LibraryLinkDto>(HttpJsonOptions, ct)
@@ -330,28 +259,12 @@ public sealed class HttpSharedLibraryService : ISharedLibraryService
 
     public async Task<IReadOnlyList<LibraryLinkSummary>> ListLinksAsync(Guid subcategoryId, CancellationToken ct = default)
     {
-        var endpoint = await GetHttpEndpointAsync(ct);
-        var uri = new Uri(endpoint, $"library/links?subcategoryId={subcategoryId}");
-
-        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
-        response.EnsureSuccessStatusCode();
-
-        var dtos = await response.Content.ReadFromJsonAsync<List<LibraryLinkDto>>(HttpJsonOptions, ct) ?? [];
+        var dtos = await GetJsonAsync<List<LibraryLinkDto>>($"library/links?subcategoryId={subcategoryId}", ct) ?? [];
         return dtos.Select(ToLinkSummary).ToList();
     }
 
     public async Task DeleteLinkAsync(Guid id, CancellationToken ct = default)
-    {
-        var endpoint = await GetHttpEndpointAsync(ct);
-        var uri = new Uri(endpoint, $"library/links/{id}");
-
-        using var request = new HttpRequestMessage(HttpMethod.Delete, uri);
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
-        response.EnsureSuccessStatusCode();
-    }
+        => await SendOrThrowAsync(HttpMethod.Delete, $"library/links/{id}", null, ct);
 
     private static LibrarySubcategorySummary ToSubcategorySummary(LibrarySubcategoryDto dto) =>
         new(dto.Id, dto.ParentCategory, dto.Name, dto.CreatedByDeviceId.ToString(), dto.CreatedAtUtc);
@@ -383,7 +296,7 @@ public sealed class HttpSharedLibraryService : ISharedLibraryService
 
     public async Task PublishWrappedKeyForMembersAsync(CancellationToken ct = default)
     {
-        var keyBytes = await _vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct);
+        var keyBytes = await Vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct);
         if (keyBytes is null)
             return; // nothing to publish — this device doesn't have the key
 
@@ -401,9 +314,6 @@ public sealed class HttpSharedLibraryService : ISharedLibraryService
         if (due.Count == 0)
             return;
 
-        var endpoint = await GetHttpEndpointAsync(ct);
-        var uri = new Uri(endpoint, "library/wrapped-keys");
-
         foreach (var member in due)
         {
             try
@@ -413,13 +323,7 @@ public sealed class HttpSharedLibraryService : ISharedLibraryService
                 var payload = await _crypto.EncryptWithKeyAsync(keyBytes, Guid.NewGuid(), wrapKey, ct);
                 var blob = EncodeWrappedBlob(kemCipherText, payload.Nonce, payload.AuthTag, payload.CipherText);
 
-                using var request = new HttpRequestMessage(HttpMethod.Post, uri)
-                {
-                    Content = JsonContent.Create(new { RecipientDeviceId = member.RelayDeviceId, WrappedBlob = blob }, options: HttpJsonOptions)
-                };
-                await AddDeviceAuthAsync(request, ct);
-                using var response = await _httpClient.SendAsync(request, ct);
-                response.EnsureSuccessStatusCode();
+                await SendOrThrowAsync(HttpMethod.Post, "library/wrapped-keys", new { RecipientDeviceId = member.RelayDeviceId, WrappedBlob = blob }, ct);
 
                 _wrappedKeyPublishedAtUtc[WrappedKeyId(keyFingerprint, member)] = now;
             }
@@ -436,20 +340,10 @@ public sealed class HttpSharedLibraryService : ISharedLibraryService
 
     public async Task<bool> TryImportWrappedKeyAsync(CancellationToken ct = default)
     {
-        if (await _vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct) is not null)
+        if (await Vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct) is not null)
             return false; // already have it
 
-        var endpoint = await GetHttpEndpointAsync(ct);
-        var uri = new Uri(endpoint, "library/wrapped-key");
-
-        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
-        if (response.StatusCode == HttpStatusCode.NotFound)
-            return false; // nothing escrowed for this device yet
-        response.EnsureSuccessStatusCode();
-
-        var dto = await response.Content.ReadFromJsonAsync<WrappedKeyDto>(HttpJsonOptions, ct);
+        var dto = await GetJsonAsync<WrappedKeyDto>("library/wrapped-key", ct, notFoundAsDefault: true); // notFoundAsDefault: nothing escrowed for this device yet
         if (dto is null || string.IsNullOrEmpty(dto.WrappedBlob))
             return false;
 
@@ -466,7 +360,7 @@ public sealed class HttpSharedLibraryService : ISharedLibraryService
         if (keyBytes.Length != 32)
             return false;
 
-        await _vault.StoreSecretAsync(SharedLibraryKeyVaultKey, keyBytes, ct);
+        await Vault.StoreSecretAsync(SharedLibraryKeyVaultKey, keyBytes, ct);
         return true;
     }
 
@@ -510,20 +404,16 @@ public sealed class HttpSharedLibraryService : ISharedLibraryService
 
     private async Task<byte[]> GetSharedKeyAsync(CancellationToken ct)
     {
-        if (await _vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct) is { } key)
+        if (await Vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct) is { } key)
             return key;
 
         // The admin's device wraps the key for a new member on its own sweep; pulling it here on demand removes
         // the wait (and the manual-fix wording) when a new member opens a document right after being approved.
         try { await TryImportWrappedKeyAsync(ct); } catch (Exception) when (!ct.IsCancellationRequested) { }
 
-        return await _vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct)
+        return await Vault.RetrieveSecretAsync(SharedLibraryKeyVaultKey, ct)
             ?? throw new InvalidOperationException("Klíč knihovny se k vám ještě nedostal — správce ho předá automaticky během pár minut, zkuste to prosím za chvíli.");
     }
-
-    private Task<Uri> GetHttpEndpointAsync(CancellationToken ct) => RelayHttp.GetHttpEndpointAsync(_transportSettingsRepository, ct);
-
-    private Task AddDeviceAuthAsync(HttpRequestMessage request, CancellationToken ct) => RelayHttp.AddDeviceAuthAsync(request, _transportSettingsRepository, _vault, ct);
 
     private static SharedLibraryFileSummary ToSummary(LibraryFileDto dto) =>
         new(dto.Id, dto.FolderPath, dto.FileName, dto.Tags, dto.SizeBytes, dto.UploadedByDeviceId.ToString(), dto.UploadedAtUtc);

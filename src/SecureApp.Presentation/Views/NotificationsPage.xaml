@@ -300,7 +300,7 @@
                  the user's own chats/groups to jump into, not a notification history. -->
             <VerticalStackLayout Spacing="6" IsVisible="{Binding IsChatFilterActive}">
                 <Label Text="Vaše chaty" Style="{StaticResource SectionHeader}" Margin="0,4,0,0" />
-                <Label Text="Zatím žádné chaty." FontSize="9.5" TextColor="Gray" IsVisible="{Binding HasNoChatQuickAccess}" />
+                <Label Text="Zatím žádné chaty." Style="{StaticResource EmptyStateLabel}" IsVisible="{Binding HasNoChatQuickAccess}" />
                 <VerticalStackLayout Spacing="6" BindableLayout.ItemsSource="{Binding ChatQuickAccess}">
                     <BindableLayout.ItemTemplate>
                         <DataTemplate x:DataType="vm:ChatQuickAccessItem">
@@ -319,7 +319,7 @@
             </VerticalStackLayout>
 
             <controls:DelayedActivityIndicator IsBusy="{Binding IsLoading}" HorizontalOptions="Center" />
-            <Label Text="Žádná oznámení." FontSize="9.5" TextColor="Gray" IsVisible="{Binding HasNoNotifications}" HorizontalOptions="Center" Margin="0,20" />
+            <Label Text="Žádná oznámení." Style="{StaticResource EmptyStateLabel}" IsVisible="{Binding HasNoNotifications}" HorizontalOptions="Center" Margin="0,20" />
 
             <!-- Grouped, collapsible sections (spec §5, §16). -->
             <CollectionView ItemsSource="{Binding Sections}" SelectionMode="None">

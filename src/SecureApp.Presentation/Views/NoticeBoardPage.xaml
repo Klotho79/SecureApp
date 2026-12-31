@@ -92,10 +92,10 @@
                                 <VerticalStackLayout Spacing="4">
                                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                         <HorizontalStackLayout Grid.Column="0" Spacing="8" VerticalOptions="Center">
-                                            <Label Text="❗ Důležité" IsVisible="{Binding ShowImportant}" FontSize="10.5" FontAttributes="Bold" TextColor="#B26A00" />
+                                            <Label Text="❗ Důležité" IsVisible="{Binding ShowImportant}" FontSize="10.5" FontAttributes="Bold" TextColor="{AppThemeBinding Light={StaticResource Warn}, Dark={StaticResource WarnDark}}" />
                                             <Label Text="⌛ Prošlé" IsVisible="{Binding IsExpired}" FontSize="10.5" FontAttributes="Bold" TextColor="Gray" />
                                         </HorizontalStackLayout>
-                                        <Button Grid.Column="1" Text="{Binding StarText}" FontSize="22" Padding="8,0" BackgroundColor="Transparent" TextColor="#E0A800"
+                                        <Button Grid.Column="1" Text="{Binding StarText}" FontSize="22" Padding="8,0" BackgroundColor="Transparent" TextColor="{AppThemeBinding Light={StaticResource Warn}, Dark={StaticResource WarnDark}}"
                                                 Command="{Binding Source={RelativeSource AncestorType={x:Type vm:NoticeBoardViewModel}}, Path=ToggleStarCommand}"
                                                 CommandParameter="{Binding .}" />
                                     </Grid>

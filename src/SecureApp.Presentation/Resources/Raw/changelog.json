@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.1.79",
+    "code": 185,
+    "date": "31. 12. 2026",
+    "items": [
+      "Vnitřní úklid kódu (bez viditelné změny chování): velké soubory (synchronizace Opicentra, widget, část relay) rozdělené na menší, přehlednější části; opakovaný kód na pár místech sloučen do jednoho sdíleného místa."
+    ]
+  },
+  {
     "version": "0.1.78",
     "code": 184,
     "date": "26. 12. 2026",

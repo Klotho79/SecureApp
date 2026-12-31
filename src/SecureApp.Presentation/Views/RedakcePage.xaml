@@ -38,7 +38,7 @@
                 <Label Text="Správa obsahu a nastavení aplikace" FontSize="11" Margin="0,-4,0,4"
                        TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}" />
 
-                <Label Text="Nemáte žádná oprávnění k úpravám." FontSize="9.5" TextColor="Gray" IsVisible="{Binding HasNoEditorialAccess}" HorizontalOptions="Center" Margin="0,20" />
+                <Label Text="Nemáte žádná oprávnění k úpravám." Style="{StaticResource EmptyStateLabel}" IsVisible="{Binding HasNoEditorialAccess}" HorizontalOptions="Center" Margin="0,20" />
 
                 <!-- ===== Provoz a sály ===== -->
                 <Label Text="PROVOZ A SÁLY" Style="{StaticResource RedakceGroupLabel}" IsVisible="{Binding ShowOperationsGroup}" />
@@ -85,7 +85,7 @@
                         <Label Text="Správa obsahu a nastavení aplikace" FontSize="10.5" Margin="12,2,0,6"
                                TextColor="{AppThemeBinding Light={StaticResource Gray500}, Dark={StaticResource Gray300}}" />
 
-                        <Label Text="Nemáte žádná oprávnění k úpravám." FontSize="9.5" TextColor="Gray" IsVisible="{Binding HasNoEditorialAccess}" HorizontalOptions="Center" Margin="0,20" />
+                        <Label Text="Nemáte žádná oprávnění k úpravám." Style="{StaticResource EmptyStateLabel}" IsVisible="{Binding HasNoEditorialAccess}" HorizontalOptions="Center" Margin="0,20" />
 
                         <Label Text="PROVOZ A SÁLY" Style="{StaticResource RedakceGroupLabel}" Margin="12,14,0,4" IsVisible="{Binding ShowOperationsGroup}" />
                         <controls:RedakceMenuItem Icon="📢" Title="Zpráva na nástěnku" IsVisible="{Binding CanPostToBoard}" IsSelected="{Binding IsBoardSection}"

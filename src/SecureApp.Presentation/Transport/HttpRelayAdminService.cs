@@ -1,7 +1,5 @@
 using System.Net;
 using System.Net.Http.Json;
-using System.Text;
-using System.Text.Json;
 using SecureApp.Domain.Interfaces.Repositories;
 using SecureApp.Domain.Interfaces.Services;
 using SecureApp.Domain.ValueObjects;
@@ -9,45 +7,32 @@ using SecureApp.Domain.ValueObjects;
 namespace SecureApp.Presentation.Transport;
 
 /// <inheritdoc cref="IRelayAdminService"/>
-public sealed class HttpRelayAdminService : IRelayAdminService
+/// <remarks>
+/// Still deliberately no persisted admin secret (2026-09-07) — see <see cref="IRelayAdminService"/>'s own
+/// remarks: every WRITE call below keeps taking it as a plain parameter, supplied fresh by the caller for
+/// that one call only, via <see cref="CreateAdminSecretRequest"/>. The READ-only calls instead use this
+/// device's own already-stored device-auth credential via <see cref="CreateRequestForEndpointAsync"/>
+/// (same X-Device-Id/X-Device-Secret headers every other relay call uses), since the relay accepts an
+/// Admin-role device on that alone (see Program.IsAdminAuthorizedOrAdminDevice). Every call here takes its
+/// own <c>endpoint</c> parameter rather than using this device's stored one (unlike every other
+/// <see cref="RelayServiceBase"/> subclass) because these flows can target a relay this device has not
+/// registered with/saved yet (first-time setup, inviting a brand-new relay).
+/// </remarks>
+public sealed class HttpRelayAdminService : RelayServiceBase, IRelayAdminService
 {
-    // Same reasoning as WebSocketMessageTransport.HttpJsonOptions — ASP.NET Core minimal APIs
-    // serialize/bind camelCase by default, plain JsonSerializerOptions.Default is case-sensitive.
-    private static readonly JsonSerializerOptions HttpJsonOptions = new(JsonSerializerDefaults.Web);
-
-    private readonly HttpClient _httpClient = RelayHttp.CreateClient();
-
-    // Still deliberately no persisted admin secret (2026-09-07) — see IRelayAdminService's own
-    // remarks: every WRITE call below keeps taking it as a plain parameter, supplied fresh by the
-    // caller for that one call only. ISecureVaultKeyStore/ITransportSettingsRepository (2026-10-17)
-    // are new — the two READ-only calls (GetManagedDevicesAsync/GetRegisteredDevicesAsync) no longer
-    // need the admin secret at all, just this device's own already-stored device-auth credential
-    // (same X-Device-Id/X-Device-Secret headers HttpRoomStatusService.AddDeviceAuthAsync uses), since
-    // the relay now accepts an Admin-role device on that alone (see Program.IsAdminAuthorizedOrAdminDevice).
-    private readonly ISecureVaultKeyStore _vault;
-    private readonly ITransportSettingsRepository _transportSettingsRepository;
-
     public HttpRelayAdminService(ISecureVaultKeyStore vault, ITransportSettingsRepository transportSettingsRepository)
+        : base(vault, transportSettingsRepository)
     {
-        _vault = vault ?? throw new ArgumentNullException(nameof(vault));
-        _transportSettingsRepository = transportSettingsRepository ?? throw new ArgumentNullException(nameof(transportSettingsRepository));
     }
-
-    private Task AddDeviceAuthAsync(HttpRequestMessage request, CancellationToken ct) => RelayHttp.AddDeviceAuthAsync(request, _transportSettingsRepository, _vault, ct);
 
     public async Task<(string InviteCode, DateTimeOffset ExpiresAtUtc)> CreateInviteAsync(Uri endpoint, string adminSecret, string? displayNameHint, int validForMinutes, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
         ArgumentException.ThrowIfNullOrWhiteSpace(adminSecret);
 
-        var invitesUri = new Uri(ToHttpUri(endpoint), "admin/invites");
-        using var request = new HttpRequestMessage(HttpMethod.Post, invitesUri)
-        {
-            Content = JsonContent.Create(new { DisplayNameHint = displayNameHint, ValidForMinutes = validForMinutes }, options: HttpJsonOptions)
-        };
-        request.Headers.Add("X-Admin-Secret", adminSecret);
-
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = CreateAdminSecretRequest(HttpMethod.Post, endpoint, "admin/invites", adminSecret,
+            new { DisplayNameHint = displayNameHint, ValidForMinutes = validForMinutes });
+        using var response = await Http.SendAsync(request, ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new InvalidOperationException("Relay odmítl zadané admin heslo.");
         response.EnsureSuccessStatusCode();
@@ -62,11 +47,8 @@ public sealed class HttpRelayAdminService : IRelayAdminService
         ArgumentNullException.ThrowIfNull(endpoint);
         ArgumentException.ThrowIfNullOrWhiteSpace(adminSecret);
 
-        var deployUri = new Uri(ToHttpUri(endpoint), "admin/deploy");
-        using var request = new HttpRequestMessage(HttpMethod.Post, deployUri);
-        request.Headers.Add("X-Admin-Secret", adminSecret);
-
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = CreateAdminSecretRequest(HttpMethod.Post, endpoint, "admin/deploy", adminSecret);
+        using var response = await Http.SendAsync(request, ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new InvalidOperationException("Relay odmítl zadané admin heslo.");
         response.EnsureSuccessStatusCode();
@@ -76,11 +58,8 @@ public sealed class HttpRelayAdminService : IRelayAdminService
     {
         ArgumentNullException.ThrowIfNull(endpoint);
 
-        var listUri = new Uri(ToHttpUri(endpoint), "admin/devices");
-        using var request = new HttpRequestMessage(HttpMethod.Get, listUri);
-        await AddDeviceAuthAsync(request, ct);
-
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestForEndpointAsync(HttpMethod.Get, endpoint, "admin/devices", null, ct);
+        using var response = await Http.SendAsync(request, ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new InvalidOperationException("Toto zařízení nemá roli Admin na relay serveru.");
         response.EnsureSuccessStatusCode();
@@ -94,11 +73,8 @@ public sealed class HttpRelayAdminService : IRelayAdminService
         ArgumentNullException.ThrowIfNull(endpoint);
         ArgumentException.ThrowIfNullOrWhiteSpace(adminSecret);
 
-        var deregisterUri = new Uri(ToHttpUri(endpoint), $"admin/devices/{deviceId}/deregister");
-        using var request = new HttpRequestMessage(HttpMethod.Post, deregisterUri);
-        request.Headers.Add("X-Admin-Secret", adminSecret);
-
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = CreateAdminSecretRequest(HttpMethod.Post, endpoint, $"admin/devices/{deviceId}/deregister", adminSecret);
+        using var response = await Http.SendAsync(request, ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new InvalidOperationException("Relay odmítl zadané admin heslo.");
         response.EnsureSuccessStatusCode();
@@ -108,9 +84,8 @@ public sealed class HttpRelayAdminService : IRelayAdminService
     {
         ArgumentNullException.ThrowIfNull(endpoint);
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(ToHttpUri(endpoint), "admin/removed-members"));
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestForEndpointAsync(HttpMethod.Get, endpoint, "admin/removed-members", null, ct);
+        using var response = await Http.SendAsync(request, ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new InvalidOperationException("Toto zařízení nemá roli Admin na relay serveru.");
         if (response.StatusCode == HttpStatusCode.NotFound)
@@ -125,9 +100,8 @@ public sealed class HttpRelayAdminService : IRelayAdminService
     {
         ArgumentNullException.ThrowIfNull(endpoint);
 
-        using var request = new HttpRequestMessage(HttpMethod.Delete, new Uri(ToHttpUri(endpoint), $"admin/removed-members/{removedMemberId}"));
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestForEndpointAsync(HttpMethod.Delete, endpoint, $"admin/removed-members/{removedMemberId}", null, ct);
+        using var response = await Http.SendAsync(request, ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new InvalidOperationException("Toto zařízení nemá roli Admin na relay serveru.");
         if (response.StatusCode != HttpStatusCode.NotFound) // already gone is fine
@@ -140,10 +114,8 @@ public sealed class HttpRelayAdminService : IRelayAdminService
         ArgumentException.ThrowIfNullOrWhiteSpace(adminSecret);
         ArgumentException.ThrowIfNullOrWhiteSpace(email);
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(ToHttpUri(endpoint), "admin/accounts/reset"));
-        request.Headers.Add("X-Admin-Secret", adminSecret);
-        request.Content = JsonContent.Create(new { Email = email.Trim() }, options: HttpJsonOptions);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = CreateAdminSecretRequest(HttpMethod.Post, endpoint, "admin/accounts/reset", adminSecret, new { Email = email.Trim() });
+        using var response = await Http.SendAsync(request, ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new InvalidOperationException("Relay odmítl zadané admin heslo.");
         if (response.StatusCode == HttpStatusCode.NotFound)
@@ -162,11 +134,8 @@ public sealed class HttpRelayAdminService : IRelayAdminService
         ArgumentNullException.ThrowIfNull(endpoint);
         ArgumentException.ThrowIfNullOrWhiteSpace(adminSecret);
 
-        var uri = new Uri(ToHttpUri(endpoint), $"admin/applog/{deviceId}?kind={Uri.EscapeDataString(kind)}&limit={limit}");
-        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        request.Headers.Add("X-Admin-Secret", adminSecret);
-
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = CreateAdminSecretRequest(HttpMethod.Get, endpoint, $"admin/applog/{deviceId}?kind={Uri.EscapeDataString(kind)}&limit={limit}", adminSecret);
+        using var response = await Http.SendAsync(request, ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new InvalidOperationException("Relay odmítl zadané admin heslo.");
         response.EnsureSuccessStatusCode();
@@ -177,11 +146,8 @@ public sealed class HttpRelayAdminService : IRelayAdminService
     {
         ArgumentNullException.ThrowIfNull(endpoint);
 
-        var uri = new Uri(ToHttpUri(endpoint), "admin/users");
-        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        await AddDeviceAuthAsync(request, ct);
-
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestForEndpointAsync(HttpMethod.Get, endpoint, "admin/users", null, ct);
+        using var response = await Http.SendAsync(request, ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new InvalidOperationException("Toto zařízení nemá roli Admin na relay serveru.");
         response.EnsureSuccessStatusCode();
@@ -199,14 +165,9 @@ public sealed class HttpRelayAdminService : IRelayAdminService
         ArgumentNullException.ThrowIfNull(endpoint);
         ArgumentException.ThrowIfNullOrWhiteSpace(adminSecret);
 
-        var uri = new Uri(ToHttpUri(endpoint), $"admin/users/{deviceId}/policy");
-        using var request = new HttpRequestMessage(HttpMethod.Post, uri)
-        {
-            Content = JsonContent.Create(new { Role = role is null ? (int?)null : (int)role.Value, HiddenTabs = hiddenTabs, DocumentReviewer = isDocumentReviewer, PiccTeam = isPiccTeam }, options: HttpJsonOptions)
-        };
-        request.Headers.Add("X-Admin-Secret", adminSecret);
-
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = CreateAdminSecretRequest(HttpMethod.Post, endpoint, $"admin/users/{deviceId}/policy", adminSecret,
+            new { Role = role is null ? (int?)null : (int)role.Value, HiddenTabs = hiddenTabs, DocumentReviewer = isDocumentReviewer, PiccTeam = isPiccTeam });
+        using var response = await Http.SendAsync(request, ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new InvalidOperationException("Relay odmítl zadané admin heslo.");
         response.EnsureSuccessStatusCode();
@@ -217,13 +178,9 @@ public sealed class HttpRelayAdminService : IRelayAdminService
         ArgumentNullException.ThrowIfNull(endpoint);
         ArgumentException.ThrowIfNullOrWhiteSpace(adminSecret);
 
-        var uri = new Uri(ToHttpUri(endpoint), string.IsNullOrWhiteSpace(query)
-            ? "admin/library-documents/audit"
-            : $"admin/library-documents/audit?query={Uri.EscapeDataString(query)}");
-        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        request.Headers.Add("X-Admin-Secret", adminSecret);
-
-        using var response = await _httpClient.SendAsync(request, ct);
+        var path = string.IsNullOrWhiteSpace(query) ? "admin/library-documents/audit" : $"admin/library-documents/audit?query={Uri.EscapeDataString(query)}";
+        using var request = CreateAdminSecretRequest(HttpMethod.Get, endpoint, path, adminSecret);
+        using var response = await Http.SendAsync(request, ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new InvalidOperationException("Relay odmítl zadané admin heslo.");
         response.EnsureSuccessStatusCode();
@@ -236,13 +193,9 @@ public sealed class HttpRelayAdminService : IRelayAdminService
         ArgumentNullException.ThrowIfNull(endpoint);
         ArgumentException.ThrowIfNullOrWhiteSpace(adminSecret);
 
-        var uri = new Uri(ToHttpUri(endpoint), string.IsNullOrWhiteSpace(query)
-            ? "admin/document-downloads"
-            : $"admin/document-downloads?query={Uri.EscapeDataString(query)}");
-        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        request.Headers.Add("X-Admin-Secret", adminSecret);
-
-        using var response = await _httpClient.SendAsync(request, ct);
+        var path = string.IsNullOrWhiteSpace(query) ? "admin/document-downloads" : $"admin/document-downloads?query={Uri.EscapeDataString(query)}";
+        using var request = CreateAdminSecretRequest(HttpMethod.Get, endpoint, path, adminSecret);
+        using var response = await Http.SendAsync(request, ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new InvalidOperationException("Relay odmítl zadané admin heslo.");
         response.EnsureSuccessStatusCode();
@@ -252,22 +205,15 @@ public sealed class HttpRelayAdminService : IRelayAdminService
 
     private sealed record ManagedDeviceSummary(Guid DeviceId, string DisplayName, int? Role, List<string>? HiddenTabs, DateTimeOffset? LastSeenUtc, bool DocumentReviewer = false, string? AppVersion = null, bool PiccTeam = false, bool HasSharedLibraryKey = false, Guid? ArimContactId = null, string? ArimContactName = null, string? ArimContactEmail = null);
 
-    private static Uri ToHttpUri(Uri wsEndpoint) => RelayHttp.ToHttpUri(wsEndpoint);
-
     public async Task<(string ConfigurationText, string? PickupCode)> CreateWireGuardClientAsync(Uri endpoint, string adminSecret, string memberName, SecureApp.Domain.Enums.Role? role = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
         ArgumentException.ThrowIfNullOrWhiteSpace(adminSecret);
         ArgumentException.ThrowIfNullOrWhiteSpace(memberName);
 
-        var wireguardUri = new Uri(ToHttpUri(endpoint), "admin/wireguard/clients");
-        using var request = new HttpRequestMessage(HttpMethod.Post, wireguardUri)
-        {
-            Content = JsonContent.Create(new { Name = memberName, Role = role is null ? null : (int?)role.Value }, options: HttpJsonOptions)
-        };
-        request.Headers.Add("X-Admin-Secret", adminSecret);
-
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = CreateAdminSecretRequest(HttpMethod.Post, endpoint, "admin/wireguard/clients", adminSecret,
+            new { Name = memberName, Role = role is null ? null : (int?)role.Value });
+        using var response = await Http.SendAsync(request, ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new InvalidOperationException("Relay odmítl zadané admin heslo.");
         if (response.StatusCode == HttpStatusCode.NotFound)
@@ -286,9 +232,8 @@ public sealed class HttpRelayAdminService : IRelayAdminService
     public async Task<IReadOnlyList<SecureApp.Domain.ValueObjects.AccessRequest>> GetPendingAccessRequestsAsync(Uri endpoint, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(ToHttpUri(endpoint), "admin/activation-requests"));
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestForEndpointAsync(HttpMethod.Get, endpoint, "admin/activation-requests", null, ct);
+        using var response = await Http.SendAsync(request, ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new InvalidOperationException("Toto zařízení nemá roli Admin na relay serveru.");
         response.EnsureSuccessStatusCode();
@@ -301,19 +246,14 @@ public sealed class HttpRelayAdminService : IRelayAdminService
         ArgumentNullException.ThrowIfNull(endpoint);
         if (role == SecureApp.Domain.Enums.Role.Admin)
             throw new InvalidOperationException("Nový člen nemůže dostat roli Admin.");
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(ToHttpUri(endpoint), $"admin/activation-requests/{requestId}/approve"))
-        {
-            Content = JsonContent.Create(new { Role = (int)role }, options: HttpJsonOptions),
-        };
-        await AddDeviceAuthAsync(request, ct);
+        using var request = await CreateRequestForEndpointAsync(HttpMethod.Post, endpoint, $"admin/activation-requests/{requestId}/approve", new { Role = (int)role }, ct);
         await SendDecisionAsync(request, ct);
     }
 
     public async Task RejectAccessRequestAsync(Uri endpoint, Guid requestId, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(ToHttpUri(endpoint), $"admin/activation-requests/{requestId}/reject"));
-        await AddDeviceAuthAsync(request, ct);
+        using var request = await CreateRequestForEndpointAsync(HttpMethod.Post, endpoint, $"admin/activation-requests/{requestId}/reject", null, ct);
         await SendDecisionAsync(request, ct);
     }
 
@@ -322,9 +262,8 @@ public sealed class HttpRelayAdminService : IRelayAdminService
     public async Task<IReadOnlyList<SecureApp.Domain.ValueObjects.PasswordResetRequest>> GetPendingPasswordResetsAsync(Uri endpoint, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(ToHttpUri(endpoint), "admin/password-resets"));
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestForEndpointAsync(HttpMethod.Get, endpoint, "admin/password-resets", null, ct);
+        using var response = await Http.SendAsync(request, ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new InvalidOperationException("Toto zařízení nemá roli Admin na relay serveru.");
         response.EnsureSuccessStatusCode();
@@ -335,9 +274,8 @@ public sealed class HttpRelayAdminService : IRelayAdminService
     public async Task<SecureApp.Domain.ValueObjects.PasswordResetCode> IssuePasswordResetCodeAsync(Uri endpoint, Guid requestId, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(ToHttpUri(endpoint), $"admin/password-resets/{requestId}/issue"));
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestForEndpointAsync(HttpMethod.Post, endpoint, $"admin/password-resets/{requestId}/issue", null, ct);
+        using var response = await Http.SendAsync(request, ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new InvalidOperationException("Toto zařízení nemá roli Admin na relay serveru.");
         if (response.StatusCode == HttpStatusCode.Conflict)
@@ -351,8 +289,7 @@ public sealed class HttpRelayAdminService : IRelayAdminService
     public async Task RejectPasswordResetAsync(Uri endpoint, Guid requestId, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(endpoint);
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(ToHttpUri(endpoint), $"admin/password-resets/{requestId}/reject"));
-        await AddDeviceAuthAsync(request, ct);
+        using var request = await CreateRequestForEndpointAsync(HttpMethod.Post, endpoint, $"admin/password-resets/{requestId}/reject", null, ct);
         await SendDecisionAsync(request, ct);
     }
 
@@ -362,7 +299,7 @@ public sealed class HttpRelayAdminService : IRelayAdminService
 
     private async Task SendDecisionAsync(HttpRequestMessage request, CancellationToken ct)
     {
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var response = await Http.SendAsync(request, ct);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new InvalidOperationException("Toto zařízení nemá roli Admin na relay serveru.");
         if (response.StatusCode == HttpStatusCode.Conflict)

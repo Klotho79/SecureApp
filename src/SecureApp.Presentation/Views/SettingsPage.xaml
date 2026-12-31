@@ -634,7 +634,7 @@
                         <Label Text="Klíč sdílené knihovny" Style="{StaticResource SectionHeader}" Margin="0" />
                         <Label Text="Jeden klíč, sdílený všemi v komunitě, chrání každý soubor ve sdílené knihovně. Appka si ho sama vyžádá z relay/od ostatních zařízení na pozadí — nic se nezadává ručně." FontSize="9.5" TextColor="Gray" />
                         <Label Text="✓ Toto zařízení má klíč sdílené knihovny." FontSize="9.5" TextColor="{AppThemeBinding Light={StaticResource Success}, Dark={StaticResource SuccessDark}}" IsVisible="{Binding HasSharedLibraryKey}" />
-                        <Label Text="Klíč se získává na pozadí…" FontSize="9.5" TextColor="Gray" IsVisible="{Binding HasNoSharedLibraryKey}" />
+                        <Label Text="Klíč se získává na pozadí…" Style="{StaticResource EmptyStateLabel}" IsVisible="{Binding HasNoSharedLibraryKey}" />
                     </VerticalStackLayout>
                 </Border>
 
@@ -667,7 +667,7 @@
                         </Grid>
                         <controls:DelayedActivityIndicator IsBusy="{Binding IsLoadingDiagnosticLog}" HorizontalOptions="Center" />
 
-                        <Label Text="Žádné záznamy." FontSize="9.5" TextColor="Gray" IsVisible="{Binding HasNoDiagnosticLogEntries}" />
+                        <Label Text="Žádné záznamy." Style="{StaticResource EmptyStateLabel}" IsVisible="{Binding HasNoDiagnosticLogEntries}" />
 
                         <VerticalStackLayout Spacing="6" IsVisible="{Binding HasDiagnosticLogEntries}" BindableLayout.ItemsSource="{Binding DiagnosticLogEntries}">
                             <BindableLayout.ItemTemplate>
@@ -865,7 +865,7 @@
                             <Button Grid.Column="1" Text="Hledat" Command="{Binding SearchDocumentDownloadsCommand}" />
                         </Grid>
                         <controls:DelayedActivityIndicator IsBusy="{Binding IsSearchingDocumentDownloads}" HorizontalOptions="Center" />
-                        <Label Text="Žádné záznamy." FontSize="9.5" TextColor="Gray" IsVisible="{Binding HasNoDocumentDownloadResults}" />
+                        <Label Text="Žádné záznamy." Style="{StaticResource EmptyStateLabel}" IsVisible="{Binding HasNoDocumentDownloadResults}" />
 
                         <!-- BindableLayout, not CollectionView (2026-11-04, user: "v nastaveni admin log nemohu se dostat zpet"):
                              a CollectionView inside this page's ScrollView is a second scroller that swallows the wheel/drag
@@ -902,7 +902,7 @@
                             <Button Grid.Column="1" Text="Hledat" Command="{Binding SearchLibraryDocumentAuditCommand}" />
                         </Grid>
                         <controls:DelayedActivityIndicator IsBusy="{Binding IsSearchingLibraryDocumentAudit}" HorizontalOptions="Center" />
-                        <Label Text="Žádné záznamy." FontSize="9.5" TextColor="Gray" IsVisible="{Binding HasNoLibraryDocumentAuditResults}" />
+                        <Label Text="Žádné záznamy." Style="{StaticResource EmptyStateLabel}" IsVisible="{Binding HasNoLibraryDocumentAuditResults}" />
 
                         <VerticalStackLayout Spacing="6" BindableLayout.ItemsSource="{Binding LibraryDocumentAuditResults}">
                             <BindableLayout.ItemTemplate>
@@ -931,7 +931,7 @@
                             <Label Grid.Column="0" Text="{Binding AccessRequests.Count, StringFormat='Žádosti o přístup ({0})'}" Style="{StaticResource SectionHeader}" Margin="0" VerticalOptions="Center" />
                             <Button Grid.Column="1" Text="⟳" Style="{StaticResource SecondaryButton}" Padding="10,2" MinimumHeightRequest="30" Command="{Binding LoadAccessRequestsCommand}" />
                         </Grid>
-                        <Label Text="Nikdo nečeká na schválení." IsVisible="{Binding HasNoAccessRequests}" FontSize="9.5" TextColor="Gray" />
+                        <Label Text="Nikdo nečeká na schválení." IsVisible="{Binding HasNoAccessRequests}" Style="{StaticResource EmptyStateLabel}" />
                         <Label Text="Vyberte roli a schvalte — appka novému členovi sama zařídí připojení. Admin se novému členovi dát nedá." IsVisible="{Binding HasAccessRequests}" FontSize="9.5" TextColor="Gray" />
                         <VerticalStackLayout BindableLayout.ItemsSource="{Binding AccessRequests}" Spacing="8">
                             <BindableLayout.ItemTemplate>
@@ -967,7 +967,7 @@
                             <Label Grid.Column="0" Text="{Binding PasswordResets.Count, StringFormat='Zapomenutá hesla ({0})'}" Style="{StaticResource SectionHeader}" Margin="0" VerticalOptions="Center" />
                             <Button Grid.Column="1" Text="⟳" Style="{StaticResource SecondaryButton}" Padding="10,2" MinimumHeightRequest="30" Command="{Binding LoadPasswordResetsCommand}" />
                         </Grid>
-                        <Label Text="Nikdo nežádá o obnovu hesla." IsVisible="{Binding HasNoPasswordResets}" FontSize="9.5" TextColor="Gray" />
+                        <Label Text="Nikdo nežádá o obnovu hesla." IsVisible="{Binding HasNoPasswordResets}" Style="{StaticResource EmptyStateLabel}" />
                         <Label Text="Kód se posílá automaticky na spárovaný telefon. Sem patří jen ti, u koho žádné takové zařízení nenašel — nejdřív je zavolejte zpátky a ověřte, že jsou to opravdu oni, pak vydejte kód a nadiktujte ho." IsVisible="{Binding HasPasswordResets}" FontSize="9.5" TextColor="Gray" LineBreakMode="WordWrap" />
                         <VerticalStackLayout BindableLayout.ItemsSource="{Binding PasswordResets}" Spacing="8">
                             <BindableLayout.ItemTemplate>

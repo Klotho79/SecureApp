@@ -199,6 +199,15 @@
         <Setter Property="TextColor" Value="{AppThemeBinding Light={StaticResource MidnightBlue}, Dark={StaticResource White}}" />
     </Style>
 
+    <!-- "Nothing here yet" placeholder label, bound to a page's HasNo... flag. Added 2026-12-29
+         after a code-quality audit found the same FontSize="9.5" TextColor="Gray" inline markup
+         copy-pasted across 20+ pages — use this instead of repeating it on a new page. -->
+    <Style x:Key="EmptyStateLabel" TargetType="Label">
+        <Setter Property="FontSize" Value="9.5" />
+        <Setter Property="TextColor" Value="Gray" />
+        <Setter Property="LineBreakMode" Value="WordWrap" />
+    </Style>
+
     <!-- Small pill — category/tag/file-type labels on a library card, and (with TextColor swapped
          to AccentStrong/SuccessStrong-ish tones at the call site) role/connection-status badges.
          Deliberately background-only here; callers set BackgroundColor+TextColor per meaning

@@ -34,7 +34,7 @@
                 <VerticalStackLayout Spacing="8">
                     <Label Text="Check-listy" Style="{StaticResource SectionHeader}" Margin="0" />
 
-                    <Label Text="Zatím tu žádný check-list není." FontSize="9.5" TextColor="Gray" IsVisible="{Binding HasNoChecklists}" />
+                    <Label Text="Zatím tu žádný check-list není." Style="{StaticResource EmptyStateLabel}" IsVisible="{Binding HasNoChecklists}" />
 
                     <CollectionView x:Name="ChecklistsView" ItemsSource="{Binding Checklists}" SelectionMode="Single" SelectionChanged="OnChecklistSelected">
                         <CollectionView.ItemsLayout>
@@ -71,7 +71,7 @@
             <Border Style="{StaticResource CardBorder}" IsVisible="{Binding CanViewStatistics}">
                 <VerticalStackLayout Spacing="8">
                     <Label Text="Statistika" Style="{StaticResource SectionHeader}" Margin="0" />
-                    <Label Text="Zatím žádné zaznamenané výkony." FontSize="9.5" TextColor="Gray" IsVisible="{Binding HasNoStatistics}" />
+                    <Label Text="Zatím žádné zaznamenané výkony." Style="{StaticResource EmptyStateLabel}" IsVisible="{Binding HasNoStatistics}" />
 
                     <CollectionView ItemsSource="{Binding Statistics}" SelectionMode="None">
                         <CollectionView.ItemsLayout>

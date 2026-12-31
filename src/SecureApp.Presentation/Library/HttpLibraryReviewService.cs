@@ -1,6 +1,5 @@
+using System.Net;
 using System.Net.Http.Json;
-using System.Text;
-using System.Text.Json;
 using SecureApp.Domain.Enums;
 using SecureApp.Domain.Interfaces.Repositories;
 using SecureApp.Domain.Interfaces.Services;
@@ -12,32 +11,20 @@ namespace SecureApp.Presentation.Library;
 /// <inheritdoc cref="ILibraryReviewService"/>
 /// <remarks>
 /// Lives in Presentation alongside <see cref="HttpSharedLibraryService"/> for the same reason — needs
-/// <c>HttpClient</c> + relay endpoint/device-identity configuration. Endpoint and device-auth plumbing
-/// is shared via <see cref="RelayHttp"/>.
+/// <c>HttpClient</c> + relay endpoint/device-identity configuration, via the shared <see cref="RelayServiceBase"/>.
 /// </remarks>
-public sealed class HttpLibraryReviewService : ILibraryReviewService
+public sealed class HttpLibraryReviewService : RelayServiceBase, ILibraryReviewService
 {
-    private static readonly JsonSerializerOptions HttpJsonOptions = new(JsonSerializerDefaults.Web);
-
-    private readonly ITransportSettingsRepository _transportSettingsRepository;
-    private readonly ISecureVaultKeyStore _vault;
-    private readonly HttpClient _httpClient = SecureApp.Presentation.Transport.RelayHttp.CreateClient(TimeSpan.FromSeconds(30));
-
     public HttpLibraryReviewService(ITransportSettingsRepository transportSettingsRepository, ISecureVaultKeyStore vault)
+        : base(vault, transportSettingsRepository, TimeSpan.FromSeconds(30))
     {
-        _transportSettingsRepository = transportSettingsRepository ?? throw new ArgumentNullException(nameof(transportSettingsRepository));
-        _vault = vault ?? throw new ArgumentNullException(nameof(vault));
     }
 
     public async Task<LibraryDocumentSummary> CreateDraftAsync(string title, string folderPath, Guid libraryFileId, string? changeNote, CancellationToken ct = default, Guid? documentId = null)
     {
-        var endpoint = await GetHttpEndpointAsync(ct);
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(endpoint, "library-documents"))
-        {
-            Content = JsonContent.Create(new { Title = title, FolderPath = folderPath, LibraryFileId = libraryFileId, ChangeNote = changeNote, Id = documentId }, options: HttpJsonOptions),
-        };
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Post, "library-documents",
+            new { Title = title, FolderPath = folderPath, LibraryFileId = libraryFileId, ChangeNote = changeNote, Id = documentId }, ct);
+        using var response = await Http.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
 
         var dto = await response.Content.ReadFromJsonAsync<LibraryDocumentDto>(HttpJsonOptions, ct)
@@ -47,14 +34,10 @@ public sealed class HttpLibraryReviewService : ILibraryReviewService
 
     public async Task<LibraryDocumentSummary> AddVersionAsync(Guid documentId, Guid libraryFileId, string? changeNote, CancellationToken ct = default)
     {
-        var endpoint = await GetHttpEndpointAsync(ct);
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(endpoint, $"library-documents/{documentId}/versions"))
-        {
-            Content = JsonContent.Create(new { LibraryFileId = libraryFileId, ChangeNote = changeNote }, options: HttpJsonOptions),
-        };
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
-        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        using var request = await CreateRequestAsync(HttpMethod.Post, $"library-documents/{documentId}/versions",
+            new { LibraryFileId = libraryFileId, ChangeNote = changeNote }, ct);
+        using var response = await Http.SendAsync(request, ct);
+        if (response.StatusCode == HttpStatusCode.NotFound)
             throw new InvalidOperationException("Tento dokument na relay serveru už neexistuje.");
         response.EnsureSuccessStatusCode();
 
@@ -65,11 +48,9 @@ public sealed class HttpLibraryReviewService : ILibraryReviewService
 
     public async Task<LibraryDocumentSummary> SubmitForReviewAsync(Guid documentId, CancellationToken ct = default)
     {
-        var endpoint = await GetHttpEndpointAsync(ct);
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(endpoint, $"library-documents/{documentId}/submit"));
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
-        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        using var request = await CreateRequestAsync(HttpMethod.Post, $"library-documents/{documentId}/submit", null, ct);
+        using var response = await Http.SendAsync(request, ct);
+        if (response.StatusCode == HttpStatusCode.NotFound)
             throw new InvalidOperationException("Tento dokument na relay serveru už neexistuje.");
         response.EnsureSuccessStatusCode();
 
@@ -80,10 +61,8 @@ public sealed class HttpLibraryReviewService : ILibraryReviewService
 
     public async Task<IReadOnlyList<LibraryDocumentSummary>> GetMyDocumentsAsync(CancellationToken ct = default)
     {
-        var endpoint = await GetHttpEndpointAsync(ct);
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(endpoint, "library-documents/mine"));
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Get, "library-documents/mine", null, ct);
+        using var response = await Http.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
 
         var dtos = await response.Content.ReadFromJsonAsync<List<LibraryDocumentDto>>(HttpJsonOptions, ct) ?? [];
@@ -92,13 +71,11 @@ public sealed class HttpLibraryReviewService : ILibraryReviewService
 
     public async Task<IReadOnlyList<LibraryDocumentSummary>> GetPendingReviewAsync(CancellationToken ct = default)
     {
-        var endpoint = await GetHttpEndpointAsync(ct);
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(endpoint, "library-documents/pending"));
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
+        using var request = await CreateRequestAsync(HttpMethod.Get, "library-documents/pending", null, ct);
+        using var response = await Http.SendAsync(request, ct);
         // 2026-11-14: used to return an empty list here, which looked exactly like "nothing to approve"
         // to a local Admin the relay doesn't (yet) know as Admin/reviewer — say what's wrong instead.
-        if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
+        if (response.StatusCode == HttpStatusCode.Forbidden)
             throw new InvalidOperationException("server vás zatím nevede jako recenzenta ani admina. Zapněte si „Reviewer dokumentů“ (nebo roli Admin) v Nastavení → Admin → Členové.");
         response.EnsureSuccessStatusCode();
 
@@ -108,11 +85,9 @@ public sealed class HttpLibraryReviewService : ILibraryReviewService
 
     public async Task<IReadOnlyList<InProgressDocument>> GetInProgressAsync(CancellationToken ct = default)
     {
-        var endpoint = await GetHttpEndpointAsync(ct);
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(endpoint, "library-documents/in-progress"));
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
-        if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
+        using var request = await CreateRequestAsync(HttpMethod.Get, "library-documents/in-progress", null, ct);
+        using var response = await Http.SendAsync(request, ct);
+        if (response.StatusCode == HttpStatusCode.Forbidden)
             return []; // not Admin/Modifier/reviewer — an empty overview, same tolerance as the review queue
         response.EnsureSuccessStatusCode();
 
@@ -124,11 +99,9 @@ public sealed class HttpLibraryReviewService : ILibraryReviewService
 
     public async Task<LibraryDocumentDetail> GetDetailAsync(Guid documentId, CancellationToken ct = default)
     {
-        var endpoint = await GetHttpEndpointAsync(ct);
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(endpoint, $"library-documents/{documentId}"));
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
-        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        using var request = await CreateRequestAsync(HttpMethod.Get, $"library-documents/{documentId}", null, ct);
+        using var response = await Http.SendAsync(request, ct);
+        if (response.StatusCode == HttpStatusCode.NotFound)
             throw new InvalidOperationException("Tento dokument na relay serveru už neexistuje.");
         response.EnsureSuccessStatusCode();
 
@@ -145,16 +118,12 @@ public sealed class HttpLibraryReviewService : ILibraryReviewService
         if (!approve && string.IsNullOrWhiteSpace(comment))
             throw new InvalidOperationException("Při zamítnutí je komentář povinný.");
 
-        var endpoint = await GetHttpEndpointAsync(ct);
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(endpoint, $"library-documents/{documentId}/review"))
-        {
-            Content = JsonContent.Create(new { Decision = approve ? "Approved" : "Rejected", Comment = comment, FolderPath = approve ? folderPath : null }, options: HttpJsonOptions),
-        };
-        await AddDeviceAuthAsync(request, ct);
-        using var response = await _httpClient.SendAsync(request, ct);
-        if (response.StatusCode == System.Net.HttpStatusCode.Forbidden)
+        using var request = await CreateRequestAsync(HttpMethod.Post, $"library-documents/{documentId}/review",
+            new { Decision = approve ? "Approved" : "Rejected", Comment = comment, FolderPath = approve ? folderPath : null }, ct);
+        using var response = await Http.SendAsync(request, ct);
+        if (response.StatusCode == HttpStatusCode.Forbidden)
             throw new InvalidOperationException("Nemáte oprávnění tento dokument schvalovat (nejste Admin, Redaktor ani Reviewer, nebo jde o váš vlastní návrh).");
-        if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+        if (response.StatusCode == HttpStatusCode.NotFound)
             throw new InvalidOperationException("Tento dokument na relay serveru už neexistuje.");
         response.EnsureSuccessStatusCode();
     }
@@ -164,10 +133,6 @@ public sealed class HttpLibraryReviewService : ILibraryReviewService
         dto.CurrentVersionId, dto.CurrentLibraryFileId,
         dto.CreatedByDeviceId.ToString(), dto.SubmittedByDeviceId?.ToString(), dto.SubmittedAtUtc,
         dto.CreatedAtUtc, dto.UpdatedAtUtc);
-
-    private Task<Uri> GetHttpEndpointAsync(CancellationToken ct) => RelayHttp.GetHttpEndpointAsync(_transportSettingsRepository, ct);
-
-    private Task AddDeviceAuthAsync(HttpRequestMessage request, CancellationToken ct) => RelayHttp.AddDeviceAuthAsync(request, _transportSettingsRepository, _vault, ct);
 
     private sealed record LibraryDocumentDto(
         Guid Id, string Title, string FolderPath, string Status,

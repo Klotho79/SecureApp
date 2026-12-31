@@ -70,4 +70,41 @@ public abstract class RelayServiceBase
             return false;
         }
     }
+
+    /// <summary>
+    /// A device-authenticated request against an explicit <paramref name="endpoint"/> instead of this
+    /// device's own stored one (see <see cref="CreateRequestAsync"/>) — for admin flows that target
+    /// another relay, or one this device has not saved into <see cref="ITransportSettingsRepository"/> yet.
+    /// </summary>
+    protected async Task<HttpRequestMessage> CreateRequestForEndpointAsync(HttpMethod method, Uri endpoint, string path, object? jsonBody, CancellationToken ct)
+    {
+        var request = new HttpRequestMessage(method, new Uri(RelayHttp.ToHttpUri(endpoint), path));
+        try
+        {
+            await RelayHttp.AddDeviceAuthAsync(request, TransportSettings, Vault, ct);
+            if (jsonBody is not null)
+                request.Content = JsonContent.Create(jsonBody, jsonBody.GetType(), options: HttpJsonOptions);
+            return request;
+        }
+        catch
+        {
+            request.Dispose();
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// A request carrying a plain admin-secret header instead of this device's own credential — for
+    /// relay-admin flows where no device credential exists yet (first-time setup, inviting a brand-new
+    /// relay before this device has registered with it). See <see cref="IRelayAdminService"/>'s own
+    /// remarks on why the secret is never persisted and is supplied fresh by the caller each time.
+    /// </summary>
+    protected static HttpRequestMessage CreateAdminSecretRequest(HttpMethod method, Uri endpoint, string path, string adminSecret, object? jsonBody = null)
+    {
+        var request = new HttpRequestMessage(method, new Uri(RelayHttp.ToHttpUri(endpoint), path));
+        request.Headers.Add("X-Admin-Secret", adminSecret);
+        if (jsonBody is not null)
+            request.Content = JsonContent.Create(jsonBody, jsonBody.GetType(), options: HttpJsonOptions);
+        return request;
+    }
 }

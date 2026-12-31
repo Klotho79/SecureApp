@@ -28,7 +28,7 @@
                     <Label Text="Sdílený seznam pro celou komunitu — změna se projeví u všech. Na PC můžete pořadí měnit přetažením." FontSize="9.5" TextColor="Gray" />
                     <Label Text="{Binding CompanyContactsErrorMessage}" IsVisible="{Binding HasCompanyContactsError}" TextColor="{AppThemeBinding Light={StaticResource Danger}, Dark={StaticResource DangerDark}}" LineBreakMode="WordWrap" />
                     <controls:DelayedActivityIndicator IsBusy="{Binding IsLoadingCompanyContacts}" HorizontalOptions="Center" />
-                    <Label Text="Zatím žádné kontakty." FontSize="9.5" TextColor="Gray" IsVisible="{Binding HasNoCompanyContacts}" />
+                    <Label Text="Zatím žádné kontakty." Style="{StaticResource EmptyStateLabel}" IsVisible="{Binding HasNoCompanyContacts}" />
 
                     <!-- CollectionView, not BindableLayout (2026-09-29 — see the ARIM section below's
                          own remarks: BindableLayout builds every row up front with no virtualization,
@@ -164,7 +164,7 @@
 
                     <SearchBar Text="{Binding SearchQuery}" Placeholder="Hledat jméno, oddělení nebo klapku…" />
 
-                    <Label Text="Nic nenalezeno." FontSize="9.5" TextColor="Gray" IsVisible="{Binding HasNoResults}" />
+                    <Label Text="Nic nenalezeno." Style="{StaticResource EmptyStateLabel}" IsVisible="{Binding HasNoResults}" />
 
                     <!-- Sbalitelné sekce (2026-09-10 — "je to pěkně pomalé... rozděl to ať se toho
                          tolik nenačítá"): ~130 řádků najednou v jednom flat seznamu bylo znatelně
