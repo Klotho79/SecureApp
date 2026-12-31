@@ -1,6 +1,6 @@
 # AI Handoff
 
-## Bugfix: widget "Služby nejsou načtené" even after a successful sync (2026-12-31, NOT committed, NOT released)
+## Bugfix: widget "Služby nejsou načtené" even after a successful sync (2026-12-31)
 
 Live report from the user while testing 0.1.79 on the dev channel: the widget's "Služby" view showed
 "Služby na dnešek zatím nejsou načtené" for today. Confirmed from the real device's own uploaded logs
@@ -37,6 +37,13 @@ Build-verified: Windows Debug 0 errors, Android Debug 0 errors (only pre-existin
 Not yet live-tested against a real failed-then-retried sync (would need to force a transient network
 failure on purpose) — logically the fix directly closes the gap the logs showed, but the next real sync
 cycle on the user's device is the actual proof.
+
+**Released as 0.1.80 (186), same checkpoint**: committed (686865a, pushed `pi`+`github`), built in a fresh
+worktree (`C:\wt\r80`, removed after) — APK 45,216,254 B (versionCode 186/0.1.80 via aapt2, arm64-v8a,
+signer unchanged), Windows zip 68,061,908 B (213 entries, baked `0.1.80.186`). Uploaded to the **dev
+channel only** (same as 0.1.79) — SHA-256 round-tripped byte-identical; `/download/android/version` with
+no channel still reports 184/0.1.78, so stable/early devices are unaffected. Relay not touched (this is a
+pure client-side cache fix). The user's own devices should pick this up on their next self-update check.
 
 ## Release 0.1.79 (185), 2026-12-31 — code-quality refactor, dev channel only (test build for Admin)
 
