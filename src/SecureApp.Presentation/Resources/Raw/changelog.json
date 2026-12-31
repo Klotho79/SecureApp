@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.1.80",
+    "code": 186,
+    "date": "31. 12. 2026",
+    "items": [
+      "Oprava: widget Služeb hlásil „nenačteno“ i pro den, který byl ve skutečnosti už dřív správně stažený — jedno nepovedené stažení stránky to tiše smazalo z mezipaměti. Teď se smaže/přepíše jen den, jehož měsíc se opravdu úspěšně stáhl."
+    ]
+  },
+  {
     "version": "0.1.79",
     "code": 185,
     "date": "31. 12. 2026",

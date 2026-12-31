@@ -28,15 +28,30 @@ public static class DutyRosterStore
         return dates.Distinct().ToDictionary(d => d, d => all.TryGetValue(Key(d), out var day) ? (IReadOnlyList<DutyEntry>)day : []);
     }
 
-    /// <summary>Replaces every day in [rangeStart, rangeEnd] with the freshly synced data; days outside the range are kept, days older than a week dropped.</summary>
-    public static void Save(DateOnly rangeStart, DateOnly rangeEnd, IReadOnlyDictionary<DateOnly, List<DutyEntry>> duty)
+    /// <summary>
+    /// Replaces every day in [rangeStart, rangeEnd] whose month is in <paramref name="fetchedMonths"/> with the
+    /// freshly synced data; days outside the range are kept, days older than a week dropped.
+    /// <paramref name="fetchedMonths"/> (2026-12-31 bugfix, live report: the widget said "Služby nejsou
+    /// načtené" for TODAY even though a sync had succeeded before) — a day in the requested range whose
+    /// month's duty page simply failed to download THIS time (one bad request, no rows parsed) must never
+    /// erase what an earlier, successful sync already cached here; only a month that genuinely came back
+    /// with real day rows may overwrite/clear its own days. Same reasoning as
+    /// <see cref="OpicentrumSyncService.RemoveStaleDutiesAsync"/>'s own <c>seenDutyMonths</c> guard on the
+    /// Rozpis side — pass the same set through from <see cref="OpicentrumSyncService.SyncAsync"/>.
+    /// </summary>
+    public static void Save(DateOnly rangeStart, DateOnly rangeEnd, IReadOnlyDictionary<DateOnly, List<DutyEntry>> duty, IReadOnlySet<(int Year, int Month)> fetchedMonths)
     {
         var all = Load();
         var oldest = DateOnly.FromDateTime(DateTime.Today).AddDays(-KeepPastDays);
         foreach (var key in all.Keys.ToList())
         {
             var date = DateOnly.ParseExact(key, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-            if (date < oldest || (date >= rangeStart && date <= rangeEnd))
+            if (date < oldest)
+            {
+                all.Remove(key);
+                continue;
+            }
+            if (date >= rangeStart && date <= rangeEnd && fetchedMonths.Contains((date.Year, date.Month)))
                 all.Remove(key);
         }
 

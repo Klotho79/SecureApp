@@ -1,5 +1,43 @@
 # AI Handoff
 
+## Bugfix: widget "Služby nejsou načtené" even after a successful sync (2026-12-31, NOT committed, NOT released)
+
+Live report from the user while testing 0.1.79 on the dev channel: the widget's "Služby" view showed
+"Služby na dnešek zatím nejsou načtené" for today. Confirmed from the real device's own uploaded logs
+(S23+, `6b4bf8e9-…`, queried directly on the relay via `device_app_logs`), not just theory: an
+`opicentrum.sync ok=True` entry with `steps=…,sluzby=13,…` — 13 ms is far too fast for a real
+`sluzby7.php` fetch (normal runs show 200-300 ms) — meaning that one step's HTTP request failed near-
+instantly and was silently skipped (`MergeSluzbyAsync`'s per-month `catch { continue; }`), while the
+rest of the sync still reported `ok=True` since only a login/person-not-found counts as a real failure.
+
+**Root cause**: `DutyRosterStore.Save(rangeStart, rangeEnd, onDuty)` unconditionally wiped every cached
+day in the whole requested range (week-ago through 1-2 months ahead) before writing back whatever was
+freshly fetched — so a single transient failure on just one month's `sluzby7.php` request erased
+TODAY's already-correctly-cached duty list along with it, and nothing refilled it since `onDuty` had no
+entries for that month this round. The exact same failure mode was already solved on the Rozpis side
+(`OpicentrumSyncService.RemoveStaleDutiesAsync`'s `seenDutyMonths` guard — "a failed/empty download must
+never look like no duties any more") but was never connected to the widget's own cache.
+
+**Fix**: `DutyRosterStore.Save` now takes the same `seenDutyMonths` set `MergeSluzbyAsync` already builds,
+and only evicts/overwrites a cached day if its month is actually in that set — a month whose fetch failed
+this round leaves the previously-cached (still correct) data for that month completely untouched. Two
+files: `Workplace/DutyRosterStore.cs` (signature + eviction-loop change), `Workplace/OpicentrumSyncService.cs`
+(one-line call-site change to pass `seenDutyMonths` through).
+
+**Separate, NOT fixed, flagged for awareness**: the same log query also showed repeated `WARN
+DutyCalendarService … reading Opicentrum Sály a ARIM failed … Přihlášení do Opicentra se nezdařilo` on
+the same device, right alongside otherwise-successful syncs — this is the already-known, already-deferred
+issue from the 2026-12-21/22 handoff entry ("Robotická operativa widget mark never refreshed…": `DutyCalendarService`'s
+own background Opicentrum reads have no backoff/throttling and can collide with the main sync's login,
+invalidating each other's session). Not touched this round — it's a distinct, larger design change the
+user already agreed the shape of but asked to defer until an interval is picked. Worth raising again since
+it's now visibly happening on the Admin's own device too, not just Petr Faltus's.
+
+Build-verified: Windows Debug 0 errors, Android Debug 0 errors (only pre-existing unrelated warnings).
+Not yet live-tested against a real failed-then-retried sync (would need to force a transient network
+failure on purpose) — logically the fix directly closes the gap the logs showed, but the next real sync
+cycle on the user's device is the actual proof.
+
 ## Release 0.1.79 (185), 2026-12-31 — code-quality refactor, dev channel only (test build for Admin)
 
 User asked for a test build "jen pro admin" (only for admin) after the Option A refactor work below (findings #7, #8-in-progress, #9, plus the earlier 4 lowest-risk fixes and the HTTP-service dedup) had piled up uncommitted across several sessions since 0.1.78/184 (2026-12-26). Bundled all of it into one commit/build and uploaded to the **dev channel only** (`?channel=dev`, Admin-role devices only per [[secureapp-release-channels]]) — NOT promoted to early/stable, so no one else is affected yet. **Relay NOT redeployed**: the `RelayDatabase.cs` split is purely organizational (same SQL, same methods, just which file declares them) and the relay in production is unaffected either way; redeploying it would touch everyone, not just Admin, so it was deliberately left for later together with the rest of the item-8 split and a final release.

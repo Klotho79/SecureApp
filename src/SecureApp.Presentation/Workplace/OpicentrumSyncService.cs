@@ -239,7 +239,7 @@ public sealed partial class OpicentrumSyncService : IOpicentrumSyncService
                     foreach (var entry in late)
                         AddDuty(onDuty, date, entry.Position, entry.Name);
                 }
-                DutyRosterStore.Save(rangeStart, rangeEnd, onDuty);
+                DutyRosterStore.Save(rangeStart, rangeEnd, onDuty, seenDutyMonths);
                 SecureApp.Domain.Events.WidgetRefreshSignal.Raise();
             }
             catch { /* best-effort — the widget line just stays stale */ }
